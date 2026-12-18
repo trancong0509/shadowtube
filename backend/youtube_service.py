@@ -316,46 +316,81 @@ def parse_srt_or_vtt(content: str) -> list[dict[str, Any]]:
             items.append(item)
         return items
 
-    # Try simple single-line timestamped lines: [00:12] Text | Optional translation
-    # AND YouTube's native "Show transcript" 2-line copy-paste format:
-    #   0:06
-    #   今日は、部屋のそうじをしました。
+    # Try YouTube raw copy-paste format with screen-reader labels glued to timestamp:
+    #   0:000 secondsはい、皆さん...
+    #   1:061 minute, 6 seconds。それを...
+    #   1:02:051 hour, 2 minutes, 5 seconds...
+    #   (also Vietnamese: 0:055 giây..., 1:061 phút, 6 giây...)
+    # Plus simple single-line `[00:12] Text` and 2-line `0:06\nText` formats.
+    yt_a11y_re = re.compile(
+        r"^(\d{1,2}:\d{2}(?::\d{2})?)\s*"
+        r"(?:\d+\s*(?:hours?|minutes?|seconds?|giờ|phút|giây)"
+        r"(?:[,\s]+\d+\s*(?:hours?|minutes?|seconds?|giờ|phút|giây))*)\s*(.*)$",
+        re.IGNORECASE,
+    )
     simple_re = re.compile(r"^\[?(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,2})?)\]?\s+(.+)$")
     standalone_ts_re = re.compile(r"^\[?(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,2})?)\]?$")
+    jp_space_re = re.compile(r"(?<=[\u3040-\u30ff\u4e00-\u9faf。、！？])\s+(?=[\u3040-\u30ff\u4e00-\u9faf。、！？])")
+
+    def _clean_line_body(raw_body: str) -> tuple[str, str]:
+        body = raw_body.strip()
+        translation = ""
+        if "|" in body:
+            parts = body.split("|", 1)
+            body = parts[0].strip()
+            translation = parts[1].strip()
+        body = jp_space_re.sub("", body)
+        return body, translation
+
     parsed: list[dict[str, Any]] = []
     raw_lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
     i = 0
     while i < len(raw_lines):
         ln = raw_lines[i]
+
+        m_a11y = yt_a11y_re.match(ln)
+        if m_a11y:
+            start = round(_parse_timestamp(m_a11y.group(1)), 3)
+            body_parts = [m_a11y.group(2).strip()] if m_a11y.group(2).strip() else []
+            i += 1
+            while (
+                i < len(raw_lines)
+                and not yt_a11y_re.match(raw_lines[i])
+                and not standalone_ts_re.match(raw_lines[i])
+                and not simple_re.match(raw_lines[i])
+            ):
+                body_parts.append(raw_lines[i])
+                i += 1
+            body, translation = _clean_line_body(" ".join(body_parts))
+            if body:
+                parsed.append({"start": start, "end": start + 5.0, "text": body, "translation": translation})
+            continue
+
         m = simple_re.match(ln)
         if m:
             start = round(_parse_timestamp(m.group(1)), 3)
-            rest = m.group(2).strip()
-            translation = ""
-            if "|" in rest:
-                parts = rest.split("|", 1)
-                rest = parts[0].strip()
-                translation = parts[1].strip()
-            parsed.append({"start": start, "end": start + 4.0, "text": rest, "translation": translation})
+            body, translation = _clean_line_body(m.group(2))
+            if body:
+                parsed.append({"start": start, "end": start + 5.0, "text": body, "translation": translation})
             i += 1
             continue
 
         mts = standalone_ts_re.match(ln)
         if mts:
             start = round(_parse_timestamp(mts.group(1)), 3)
-            body_parts: list[str] = []
+            body_parts = []
             i += 1
-            while i < len(raw_lines) and not standalone_ts_re.match(raw_lines[i]) and not simple_re.match(raw_lines[i]):
+            while (
+                i < len(raw_lines)
+                and not yt_a11y_re.match(raw_lines[i])
+                and not standalone_ts_re.match(raw_lines[i])
+                and not simple_re.match(raw_lines[i])
+            ):
                 body_parts.append(raw_lines[i])
                 i += 1
-            joined_body = " ".join(body_parts).strip()
-            if joined_body:
-                translation = ""
-                if "|" in joined_body:
-                    parts = joined_body.split("|", 1)
-                    joined_body = parts[0].strip()
-                    translation = parts[1].strip()
-                parsed.append({"start": start, "end": start + 4.0, "text": joined_body, "translation": translation})
+            body, translation = _clean_line_body(" ".join(body_parts))
+            if body:
+                parsed.append({"start": start, "end": start + 5.0, "text": body, "translation": translation})
             continue
         i += 1
 
