@@ -266,13 +266,7 @@ def api_import_youtube(req: ImportYouTubeRequest) -> dict[str, Any]:
     try:
         selected_lang, snippets = fetch_raw_transcript(video_id, req.lang_code)
     except Exception as e:
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"Không thể tự động tải phụ đề từ YouTube ({e}). "
-                "Bạn có thể chuyển sang tab 'Nhập SRT / Bản chép' để dán phụ đề thủ công."
-            ),
-        ) from e
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
     merged = merge_snippets_to_sentences(snippets, lang_code=selected_lang, merge=req.merge_sentences)
     if not merged:

@@ -501,11 +501,31 @@
             <span>Gộp câu tự nhiên để shadowing</span>
           </label>
         </div>
+
+        <div id="modal-quick-paste" class="modal-quick-paste hidden">
+          <div class="quick-paste-head">
+            <select id="modal-manual-lang" class="select-input">
+              <option value="ja">🇯🇵 Tiếng Nhật (tự tạo Furigana)</option>
+              <option value="en">🇺🇸 Tiếng Anh</option>
+              <option value="ko">🇰🇷 Tiếng Hàn</option>
+              <option value="zh">🇨🇳 Tiếng Trung</option>
+              <option value="vi">🇻🇳 Tiếng Việt</option>
+            </select>
+            <a id="modal-open-yt-copy" class="btn-secondary" href="#" target="_blank" rel="noopener" style="text-decoration:none;padding:7px 12px;font-size:0.8rem;">↗ Mở video YouTube để copy bản chép lời</a>
+          </div>
+          <textarea
+            id="modal-srt-text"
+            class="srt-textarea"
+            rows="5"
+            placeholder="Dán bản chép lời copy từ nút 'Hiện bản chép lời (Show transcript)' của YouTube hoặc nội dung .SRT/.VTT vào đây..."
+          ></textarea>
+        </div>
+
         <div id="modal-embed-status" class="status-banner hidden"></div>
       </div>
       <div class="modal-footer">
         <button class="btn-ghost" data-close-modal="modal-embed">Đóng</button>
-        <button id="btn-modal-open-manual" class="btn-secondary">Nhập SRT thủ công</button>
+        <button id="btn-modal-open-manual" class="btn-secondary">Dán bản chép / SRT</button>
         <button id="btn-modal-import" class="btn-primary">Nhúng &amp; Mở bài học</button>
       </div>
     </div>
@@ -588,6 +608,6 @@
 
   <!-- YouTube IFrame API -->
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/static/js/app.js?v=9"></script>
+  <script type="module" src="/static/js/app.js?v=10"></script>
 </body>
 </html>

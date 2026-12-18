@@ -327,12 +327,14 @@ async function inspectYouTubeUrl(url, els) {
     } else {
       const opt = document.createElement("option");
       opt.value = "";
-      opt.textContent = "Không có phụ đề sẵn";
+      opt.textContent = "Không lấy tự động được";
       els.select.appendChild(opt);
       els.warning.textContent =
-        "Video này chưa có phụ đề trên YouTube. Bạn có thể chuyển sang tab 'Dán phụ đề .SRT / .VTT thủ công' để tự nhập.";
+        data.track_error ||
+        "Video này chưa có phụ đề sẵn. Bạn có thể dán bản chép lời YouTube hoặc file .SRT/.VTT.";
       els.warning.classList.remove("hidden");
       setBanner(els.status, "", "");
+      els.onBlocked?.(data.video_id);
     }
     els.preview.classList.remove("hidden");
   } catch (err) {
@@ -340,7 +342,7 @@ async function inspectYouTubeUrl(url, els) {
   }
 }
 
-async function importYouTubeLesson({ url, langCode, autoTranslate, mergeSentences, statusEl, buttonEl, closeModalId }) {
+async function importYouTubeLesson({ url, langCode, autoTranslate, mergeSentences, statusEl, buttonEl, closeModalId, onBlocked }) {
   const trimmed = (url || "").trim();
   if (!trimmed) {
     setBanner(statusEl, "error", "Vui lòng dán link YouTube trước.");
@@ -366,6 +368,7 @@ async function importYouTubeLesson({ url, langCode, autoTranslate, mergeSentence
     showToast(`Đã tạo bài học: ${lesson.title}`);
   } catch (err) {
     setBanner(statusEl, "error", err.message);
+    onBlocked?.(trimmed);
   } finally {
     buttonEl.disabled = false;
   }
@@ -1350,6 +1353,8 @@ function bindEvents() {
   $("#btn-open-embed-studio").addEventListener("click", () => {
     setBanner($("#modal-embed-status"), "", "");
     $("#modal-inspect-preview").classList.add("hidden");
+    $("#modal-quick-paste").classList.add("hidden");
+    $("#modal-srt-text").value = "";
     openModal("modal-embed");
     setTimeout(() => $("#modal-yt-url").focus(), 50);
   });
@@ -1570,6 +1575,14 @@ function bindEvents() {
     });
   });
 
+  const openManualTabWithUrl = (rawUrl) => {
+    $$(".embed-tab").forEach((t) => t.classList.toggle("active", t.dataset.embedTab === "manual"));
+    $("#lib-embed-auto").classList.add("hidden");
+    $("#lib-embed-manual").classList.remove("hidden");
+    if (rawUrl) $("#manual-yt-url").value = rawUrl;
+    setTimeout(() => $("#manual-srt-text").focus(), 40);
+  };
+
   // Library auto inspect & import
   $("#btn-lib-inspect").addEventListener("click", () =>
     inspectYouTubeUrl($("#lib-yt-url").value, {
@@ -1590,6 +1603,10 @@ function bindEvents() {
       mergeSentences: $("#lib-opt-merge").checked,
       statusEl: $("#lib-embed-status"),
       buttonEl: $("#btn-lib-import"),
+      onBlocked: (rawUrl) => {
+        // Pre-fill manual tab URL so user can switch & paste right away
+        if (rawUrl) $("#manual-yt-url").value = rawUrl;
+      },
     })
   );
 
@@ -1602,7 +1619,16 @@ function bindEvents() {
   });
   $("#btn-manual-import").addEventListener("click", importManualLesson);
 
-  // Studio Modal embed
+  // Studio Modal embed (supports auto-fetch + automatic inline quick-paste fallback when cloud IP is blocked)
+  const revealModalQuickPaste = (rawUrl) => {
+    const box = $("#modal-quick-paste");
+    box.classList.remove("hidden");
+    const linkEl = $("#modal-open-yt-copy");
+    const u = (rawUrl || $("#modal-yt-url").value || "").trim();
+    linkEl.href = u.startsWith("http") ? u : `https://www.youtube.com/watch?v=${encodeURIComponent(u)}`;
+    setTimeout(() => $("#modal-srt-text").focus(), 40);
+  };
+
   $("#btn-modal-inspect").addEventListener("click", () =>
     inspectYouTubeUrl($("#modal-yt-url").value, {
       preview: $("#modal-inspect-preview"),
@@ -1612,27 +1638,67 @@ function bindEvents() {
       select: $("#modal-track-select"),
       warning: $("#modal-track-warning"),
       status: $("#modal-embed-status"),
+      onBlocked: () => revealModalQuickPaste($("#modal-yt-url").value),
     })
   );
-  $("#btn-modal-import").addEventListener("click", () =>
+  $("#btn-modal-import").addEventListener("click", async () => {
+    const pastedSrt = $("#modal-srt-text").value.trim();
+    const url = $("#modal-yt-url").value.trim();
+    const statusEl = $("#modal-embed-status");
+    const btn = $("#btn-modal-import");
+
+    // If user pasted transcript/SRT inline inside the modal, import directly via /api/lessons/import-manual
+    if (pastedSrt) {
+      if (!url) {
+        setBanner(statusEl, "error", "Vui lòng dán link YouTube trước.");
+        return;
+      }
+      btn.disabled = true;
+      setBanner(statusEl, "loading", "Đang phân tích bản chép, tách Furigana & dịch tiếng Việt...");
+      try {
+        const lesson = await apiJson("/api/lessons/import-manual", {
+          method: "POST",
+          body: JSON.stringify({
+            url,
+            srt_content: pastedSrt,
+            lang_code: $("#modal-manual-lang").value || "ja",
+            auto_translate: $("#modal-opt-translate").checked,
+          }),
+        });
+        upsertLocalLesson(lesson);
+        closeModal("modal-embed");
+        await refreshLibraryList();
+        openLesson(lesson);
+        showToast(`Đã tạo bài học: ${lesson.title}`);
+      } catch (err) {
+        setBanner(statusEl, "error", err.message);
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+
     importYouTubeLesson({
-      url: $("#modal-yt-url").value,
+      url,
       langCode: $("#modal-track-select").value || null,
       autoTranslate: $("#modal-opt-translate").checked,
       mergeSentences: $("#modal-opt-merge").checked,
-      statusEl: $("#modal-embed-status"),
-      buttonEl: $("#btn-modal-import"),
+      statusEl,
+      buttonEl: btn,
       closeModalId: "modal-embed",
-    })
-  );
+      onBlocked: () => revealModalQuickPaste(url),
+    });
+  });
   $("#btn-modal-open-manual").addEventListener("click", () => {
-    const url = $("#modal-yt-url").value.trim();
-    closeModal("modal-embed");
-    showView("library");
-    $$(".embed-tab").forEach((t) => t.classList.toggle("active", t.dataset.embedTab === "manual"));
-    $("#lib-embed-auto").classList.add("hidden");
-    $("#lib-embed-manual").classList.remove("hidden");
-    if (url) $("#manual-yt-url").value = url;
+    const box = $("#modal-quick-paste");
+    if (box.classList.contains("hidden")) {
+      revealModalQuickPaste($("#modal-yt-url").value);
+    } else {
+      const url = $("#modal-yt-url").value.trim();
+      closeModal("modal-embed");
+      showView("library");
+      openManualTabWithUrl(url);
+    }
   });
 
   // Library grid click / delete

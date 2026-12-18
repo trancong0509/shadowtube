@@ -1,9 +1,11 @@
 import html
+import os
 import re
 from typing import Any
 
 import httpx
 from youtube_transcript_api import YouTubeTranscriptApi
+from youtube_transcript_api.proxies import GenericProxyConfig
 
 YOUTUBE_ID_PATTERNS = [
     re.compile(r"(?:youtube\.com/watch\?.*?v=)([a-zA-Z0-9_-]{11})"),
@@ -53,9 +55,33 @@ def fetch_video_metadata(video_id: str) -> dict[str, Any]:
     return fallback
 
 
+def _make_transcript_api() -> YouTubeTranscriptApi:
+    proxy_url = (os.environ.get("TRANSCRIPT_PROXY_URL") or "").strip()
+    if proxy_url:
+        return YouTubeTranscriptApi(
+            proxy_config=GenericProxyConfig(http_url=proxy_url, https_url=proxy_url)
+        )
+    return YouTubeTranscriptApi()
+
+
+def _format_transcript_error(err: Exception) -> str:
+    msg = str(err)
+    lower = msg.lower()
+    if "blocking requests from your ip" in lower or "ipblocked" in lower or "requestblocked" in lower:
+        return (
+            "YouTube đang chặn tải phụ đề tự động từ IP máy chủ đám mây (Vercel/AWS). "
+            "Hãy bấm 'Mở video trên YouTube' → chọn 'Hiện bản chép lời (Show transcript)' → Copy và dán vào ô bên dưới (web sẽ tự tạo Furigana & dịch tiếng Việt)."
+        )
+    if "transcriptsdisabled" in lower or "subtitles are disabled" in lower:
+        return "Video này đã tắt phụ đề trên YouTube. Bạn có thể dán file .SRT/.VTT hoặc bản chép thủ công bên dưới."
+    if "notranscriptfound" in lower:
+        return "Không tìm thấy phụ đề phù hợp trên YouTube. Bạn có thể dán phụ đề thủ công bên dưới."
+    return f"Không thể tự động tải phụ đề từ YouTube ({msg[:180]})."
+
+
 def list_caption_tracks(video_id: str) -> list[dict[str, Any]]:
     """Return available subtitle tracks for a YouTube video."""
-    api = YouTubeTranscriptApi()
+    api = _make_transcript_api()
     tracks: list[dict[str, Any]] = []
     try:
         tl = api.list(video_id)
@@ -69,7 +95,7 @@ def list_caption_tracks(video_id: str) -> list[dict[str, Any]]:
                 }
             )
     except Exception as e:
-        raise RuntimeError(f"Không thể lấy danh sách phụ đề từ YouTube: {e}") from e
+        raise RuntimeError(_format_transcript_error(e)) from e
     # Sort manual captions before auto-generated captions
     tracks.sort(key=lambda x: (x["is_generated"], x["language_code"]))
     return tracks
@@ -87,9 +113,12 @@ def fetch_raw_transcript(video_id: str, lang_code: str | None = None) -> tuple[s
     Fetch raw timed snippets from YouTube.
     Returns (selected_language_code, [{"text", "start", "duration"}, ...]).
     """
-    api = YouTubeTranscriptApi()
-    tl = api.list(video_id)
-    all_tracks = list(tl)
+    api = _make_transcript_api()
+    try:
+        tl = api.list(video_id)
+        all_tracks = list(tl)
+    except Exception as e:
+        raise RuntimeError(_format_transcript_error(e)) from e
     if not all_tracks:
         raise RuntimeError("Video này không có phụ đề trên YouTube.")
 

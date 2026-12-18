@@ -2066,6 +2066,22 @@ rt {
   flex-wrap: wrap;
 }
 
+.modal-quick-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.quick-paste-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .modal-footer {
   padding: 14px 22px;
   border-top: 1px solid var(--border);
