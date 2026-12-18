@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#eaf3fc" id="meta-theme-color" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" id="meta-apple-status" />
+  <meta name="apple-mobile-web-app-title" content="ShadowTube" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="apple-touch-icon" sizes="192x192" href="/static/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="512x512" href="/static/icon-512.png" />
+  <title>ShadowTube — Luyện Shadowing &amp; Chính tả với Video YouTube</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("shadowtube_theme");
+        if (t === "dark") {
+          document.documentElement.setAttribute("data-theme", "dark");
+          var m = document.getElementById("meta-theme-color");
+          if (m) m.setAttribute("content", "#0b1120");
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Sans+JP:wght@400;500;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css?v=9" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- ===================== STUDIO VIEW ===================== -->
+    <div id="studio-view" class="studio-view">
+      <!-- Top Bar -->
+      <header class="studio-topbar">
+        <div class="mode-switcher" role="tablist" aria-label="Chế độ luyện tập">
+          <button
+            id="btn-mode-shadowing"
+            class="mode-tab active"
+            role="tab"
+            aria-selected="true"
+            data-mode="shadowing"
+          >
+            Bắt chước phát âm
+          </button>
+          <button
+            id="btn-mode-dictation"
+            class="mode-tab"
+            role="tab"
+            aria-selected="false"
+            data-mode="dictation"
+          >
+            Nghe - Viết chính tả
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btn-open-embed-studio" class="pill-btn pill-btn-accent" title="Nhúng video YouTube mới">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Nhúng YouTube</span>
+          </button>
+          <button id="btn-ipad-connect" class="pill-btn" title="Lấy link & mã QR để mở trên iPad / Điện thoại cùng Wi-Fi">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <span>Mở trên iPad</span>
+          </button>
+          <button id="btn-toggle-theme" class="pill-btn" title="Chuyển Nền tối / Nền sáng (N)">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="icon-sun hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <span class="label-theme">Nền tối</span>
+          </button>
+          <button id="btn-shortcuts" class="pill-btn" title="Xem danh sách phím tắt (?)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6"/></svg>
+            <span>Phím tắt</span>
+          </button>
+          <button id="btn-toggle-video" class="pill-btn pill-btn-soft-blue" title="Ẩn hoặc hiện khung video (V)">
+            <svg id="icon-video-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            <span id="label-toggle-video">Ẩn video</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Studio 2-Column Layout -->
+      <main id="studio-grid" class="studio-grid">
+        <!-- Left Column: Video + Controls + Active Sentence -->
+        <section class="left-column">
+          <!-- Title Header -->
+          <div class="lesson-header">
+            <div class="lesson-title-row">
+              <button id="btn-back-library" class="back-link" title="Quay lại thư viện video">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                <span>Quay lại</span>
+              </button>
+              <h1 id="lesson-title" class="lesson-title">Đang tải bài học...</h1>
+              <div class="lesson-header-tools">
+                <a id="btn-open-youtube" class="icon-mini-btn" href="#" target="_blank" rel="noopener" title="Mở video gốc trên YouTube">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                </a>
+                <button id="btn-edit-transcript" class="icon-mini-btn" title="Chỉnh sửa phụ đề & mốc thời gian">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                </button>
+                <button id="btn-export-srt" class="icon-mini-btn" title="Tải xuống file phụ đề .SRT">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="lesson-subtitle-row">
+              <span class="subtitle-dot">·</span>
+              <span id="lesson-channel" class="lesson-channel">YouTube</span>
+              <span id="lesson-lang-badge" class="lang-chip">JA</span>
+            </div>
+          </div>
+
+          <!-- Video Stage (Custom Web Player Frame over Chromeless YouTube) -->
+          <div id="video-stage" class="video-stage is-initial is-paused">
+            <div id="yt-player-wrapper" class="yt-player-wrapper">
+              <div id="yt-player"></div>
+            </div>
+
+            <!-- Custom Web Player Interactive Layer (blocks all YouTube hover/pause chrome) -->
+            <div id="player-web-overlay" class="player-web-overlay" role="button" tabindex="0" aria-label="Phát hoặc tạm dừng video">
+              <!-- Poster Veil shown ONLY before first play or when video ends -->
+              <div id="player-poster-veil" class="player-poster-veil">
+                <img id="player-poster-img" class="player-poster-img" src="" alt="" />
+                <div class="player-poster-scrim"></div>
+              </div>
+
+              <!-- Subtle Dim Scrim shown when paused mid-video so the EXACT paused video frame remains visible -->
+              <div id="player-pause-scrim" class="player-pause-scrim"></div>
+
+              <!-- Iconic Center Royal Blue Play Button (matching reference UI) -->
+              <div id="player-center-btn" class="player-center-btn" aria-hidden="true">
+                <svg class="center-play-icon" viewBox="0 0 24 24" fill="currentColor"><polygon points="8 5 19 12 8 19 8 5"/></svg>
+                <div class="center-spinner hidden"></div>
+              </div>
+
+              <!-- Custom Web Fullscreen Button (visible on hover) -->
+              <button id="btn-video-fullscreen" class="video-fs-btn" title="Toàn màn hình">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              </button>
+            </div>
+
+            <!-- Video Subtitle Overlay (bottom of video, matching reference) -->
+            <div id="video-subtitle-overlay" class="video-subtitle-overlay">
+              <span id="video-subtitle-text"></span>
+            </div>
+
+            <!-- Audio-Only Cover when 'Ẩn video' is enabled -->
+            <div id="video-hidden-cover" class="video-hidden-cover hidden">
+              <div class="audio-only-badge">
+                <div class="audio-bars" id="audio-bars">
+                  <span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <p class="audio-only-title">Chế độ chỉ nghe (Ẩn video)</p>
+                <p id="audio-only-caption" class="audio-only-sub">Tập trung hoàn toàn vào ngữ điệu và phát âm</p>
+                <button id="btn-unhide-video" class="pill-btn pill-btn-soft-blue">Hiện lại video</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Custom Progress Bar + Time + Volume -->
+          <div class="timeline-row">
+            <div id="timeline-track" class="timeline-track" role="slider" aria-label="Tiến độ video" tabindex="0">
+              <div id="timeline-ticks" class="timeline-ticks"></div>
+              <div id="timeline-fill" class="timeline-fill"></div>
+              <div id="timeline-thumb" class="timeline-thumb"></div>
+            </div>
+            <span id="time-display" class="time-display">0:00 / 0:00</span>
+            <div class="volume-wrap">
+              <button id="btn-mute" class="circle-btn-sm" title="Bật / Tắt tiếng (M)">
+                <svg id="icon-volume" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </button>
+              <div class="volume-popover">
+                <input id="volume-slider" type="range" min="0" max="100" value="100" aria-label="Âm lượng" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Main Control Bar -->
+          <div class="controls-bar">
+            <div class="controls-left">
+              <button id="btn-prev" class="circle-btn" title="Câu trước (←)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+              </button>
+              <button id="btn-loop-sentence" class="circle-btn" title="Lặp vô hạn câu hiện tại (L) · Nhấn R để nghe lại 1 lần">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </button>
+              <button id="btn-play-pause" class="circle-btn circle-btn-primary" title="Phát / Tạm dừng (Space)">
+                <svg id="icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="5" x2="8" y2="19"/><line x1="16" y1="5" x2="16" y2="19"/></svg>
+              </button>
+              <button id="btn-next" class="circle-btn" title="Câu tiếp theo (→)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+              </button>
+              <button id="btn-record-voice" class="circle-btn" title="Thu âm giọng nói của bạn để đối chiếu shadowing (G)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+              </button>
+              <button id="btn-theater" class="circle-btn" title="Mở rộng khung video (F11 / Z)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              </button>
+            </div>
+
+            <div class="controls-right">
+              <button id="btn-auto-pause" class="control-pill" title="Tự động dừng sau mỗi câu để bạn nhại theo (P)">
+                <span>Tự ngắt câu</span>
+              </button>
+              <button id="btn-toggle-trans" class="control-pill active" title="Bật / Tắt bản dịch tiếng Việt (T)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
+                <span>Bản dịch</span>
+              </button>
+              <button id="btn-toggle-furigana" class="control-pill" title="Bật / Tắt phiên âm Furigana trên Kanji (F)">
+                <svg class="eye-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                <span>Furigana</span>
+              </button>
+              <div class="speed-dropdown-wrap">
+                <button id="btn-speed" class="control-pill control-pill-speed" title="Tốc độ phát">1x</button>
+                <div id="speed-menu" class="speed-menu hidden">
+                  <button data-speed="0.5">0.5x</button>
+                  <button data-speed="0.65">0.65x</button>
+                  <button data-speed="0.75">0.75x</button>
+                  <button data-speed="0.85">0.85x</button>
+                  <button data-speed="1" class="active">1x</button>
+                  <button data-speed="1.25">1.25x</button>
+                  <button data-speed="1.5">1.5x</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Sentence Focus Card (Shadowing Mode) -->
+          <div id="shadowing-focus-card" class="focus-card">
+            <div id="focus-sentence-chunks" class="focus-sentence-chunks">
+              <!-- Populated dynamically -->
+            </div>
+            <p id="focus-sentence-translation" class="focus-sentence-translation"></p>
+
+            <!-- Inline Instant Vietnamese Word Popover -->
+            <div id="word-popover" class="word-popover hidden">
+              <div class="word-popover-head">
+                <div class="wp-title-group">
+                  <strong id="wp-word"></strong>
+                  <span id="wp-reading" class="wp-reading"></span>
+                  <span id="wp-pos" class="wp-pos hidden"></span>
+                </div>
+                <div class="wp-head-actions">
+                  <button id="wp-speak" class="wp-icon-btn" title="Đọc phát âm từ này" aria-label="Đọc từ">🔊</button>
+                  <button id="wp-close" class="wp-close" aria-label="Đóng">×</button>
+                </div>
+              </div>
+              <div id="wp-meaning" class="wp-meaning">Đang dịch...</div>
+              <div id="wp-base" class="wp-base hidden"></div>
+              <div id="wp-alts" class="wp-alts hidden"></div>
+              <div class="word-popover-links">
+                <a id="wp-mazii" href="#" target="_blank" rel="noopener">Mazii</a>
+                <a id="wp-jisho" href="#" target="_blank" rel="noopener">Jisho</a>
+                <a id="wp-gtrans" href="#" target="_blank" rel="noopener">Google Dịch</a>
+              </div>
+            </div>
+
+            <!-- Voice Shadowing Playback Strip -->
+            <div id="recording-strip" class="recording-strip hidden">
+              <span class="rec-label">🎙️ Bản thu shadowing câu này:</span>
+              <audio id="rec-audio" controls></audio>
+              <button id="btn-rec-delete" class="icon-mini-btn" title="Xóa bản thu">×</button>
+            </div>
+          </div>
+
+          <!-- Dictation Focus Card (Dictation Mode) -->
+          <div id="dictation-focus-card" class="focus-card dictation-card hidden">
+            <div class="dictation-header">
+              <div class="dictation-meta">
+                <span id="dictation-badge" class="sentence-badge active">#1</span>
+                <span id="dictation-stats" class="dictation-stats">Đúng 0 / 0 câu</span>
+              </div>
+              <div class="dictation-tools">
+                <button id="btn-dict-replay" class="mini-pill-btn" title="Nghe lại câu này (R)">⟳ Nghe lại</button>
+                <button id="btn-dict-hint" class="mini-pill-btn" title="Gợi ý ký tự/từ tiếp theo">💡 Gợi ý</button>
+                <button id="btn-dict-reveal" class="mini-pill-btn" title="Hiện đáp án">👁️ Hiện đáp án</button>
+              </div>
+            </div>
+
+            <div class="dictation-input-row">
+              <input
+                id="dictation-input"
+                type="text"
+                class="dictation-input"
+                placeholder="Nghe câu hiện tại và gõ lại nội dung vào đây... (Enter để kiểm tra)"
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="btn-dict-check" class="btn-primary-sm">Kiểm tra</button>
+            </div>
+
+            <div id="dictation-feedback" class="dictation-feedback hidden"></div>
+            <p id="dictation-translation-hint" class="focus-sentence-translation"></p>
+          </div>
+        </section>
+
+        <!-- Right Column: Transcript Sidebar (BẢN CHÉP) -->
+        <aside id="transcript-panel" class="transcript-panel">
+          <div class="transcript-header-card">
+            <div class="transcript-header-left">
+              <span class="transcript-title">BẢN CHÉP</span>
+              <button id="btn-filter-flagged" class="flag-filter-btn" title="Chỉ hiện các câu đã đánh dấu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                <span id="flagged-count-badge">0</span>
+              </button>
+            </div>
+            <div class="transcript-header-right">
+              <button id="btn-tr-furigana" class="tr-toggle-btn" title="Bật / Tắt Furigana trong bản chép">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                <span>Furigana</span>
+              </button>
+              <button id="btn-tr-trans" class="tr-toggle-btn active" title="Bật / Tắt bản dịch trong bản chép">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <span>Trans</span>
+              </button>
+              <button id="btn-tr-autoscroll" class="tr-icon-btn active" title="Tự động cuộn theo video">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="transcript-list" class="transcript-list">
+            <!-- Populated dynamically -->
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- ===================== LIBRARY VIEW ===================== -->
+    <div id="library-view" class="library-view hidden">
+      <header class="library-header">
+        <div class="brand-lockup">
+          <div class="brand-icon">▶</div>
+          <div>
+            <h1 class="brand-name">ShadowTube</h1>
+            <p class="brand-tagline">Nhúng mọi video YouTube để luyện Shadowing, Furigana &amp; Nghe chép chính tả</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-toggle-theme-lib" class="pill-btn" title="Chuyển Nền tối / Nền sáng (N)">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <svg class="icon-sun hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <span class="label-theme">Nền tối</span>
+          </button>
+          <button id="btn-return-studio" class="pill-btn pill-btn-soft-blue hidden">
+            <span>Tiếp tục bài đang học →</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Quick Embed YouTube Card -->
+      <section class="embed-hero-card">
+        <div class="embed-tabs">
+          <button class="embed-tab active" data-embed-tab="auto">🔗 Nhúng tự động từ YouTube</button>
+          <button class="embed-tab" data-embed-tab="manual">📄 Dán phụ đề .SRT / .VTT thủ công</button>
+        </div>
+
+        <!-- Auto YouTube Tab -->
+        <div id="lib-embed-auto" class="embed-tab-pane">
+          <div class="url-input-group">
+            <input
+              id="lib-yt-url"
+              type="url"
+              class="url-input"
+              placeholder="Dán link YouTube (vd: https://www.youtube.com/watch?v=eXgMsg8WouU)..."
+            />
+            <button id="btn-lib-inspect" class="btn-secondary">Kiểm tra phụ đề</button>
+            <button id="btn-lib-import" class="btn-primary">Nhúng &amp; Luyện ngay</button>
+          </div>
+
+          <!-- Inspect Preview -->
+          <div id="lib-inspect-preview" class="inspect-preview hidden">
+            <img id="lib-preview-thumb" class="preview-thumb" src="" alt="Thumbnail" />
+            <div class="preview-info">
+              <h3 id="lib-preview-title"></h3>
+              <p id="lib-preview-channel"></p>
+              <div class="preview-controls">
+                <label class="inline-field">
+                  <span>Ngôn ngữ phụ đề:</span>
+                  <select id="lib-track-select"></select>
+                </label>
+                <label class="checkbox-field">
+                  <input id="lib-opt-translate" type="checkbox" checked />
+                  <span>Tự động dịch tiếng Việt</span>
+                </label>
+                <label class="checkbox-field">
+                  <input id="lib-opt-merge" type="checkbox" checked />
+                  <span>Gộp thành câu tự nhiên</span>
+                </label>
+              </div>
+              <p id="lib-track-warning" class="warning-text hidden"></p>
+            </div>
+          </div>
+
+          <div id="lib-embed-status" class="status-banner hidden"></div>
+        </div>
+
+        <!-- Manual SRT Tab -->
+        <div id="lib-embed-manual" class="embed-tab-pane hidden">
+          <div class="manual-grid">
+            <input
+              id="manual-yt-url"
+              type="url"
+              class="url-input"
+              placeholder="Link video YouTube..."
+            />
+            <select id="manual-lang-select" class="select-input">
+              <option value="ja">🇯🇵 Tiếng Nhật (tự tạo Furigana)</option>
+              <option value="en">🇺🇸 Tiếng Anh</option>
+              <option value="ko">🇰🇷 Tiếng Hàn</option>
+              <option value="zh">🇨🇳 Tiếng Trung</option>
+              <option value="vi">🇻🇳 Tiếng Việt</option>
+            </select>
+            <label class="file-upload-btn">
+              <span>📂 Chọn file .SRT / .VTT</span>
+              <input id="manual-srt-file" type="file" accept=".srt,.vtt,.txt" hidden />
+            </label>
+          </div>
+          <textarea
+            id="manual-srt-text"
+            class="srt-textarea"
+            rows="5"
+            placeholder="Dán nội dung .SRT / .VTT hoặc dạng đơn giản:&#10;[00:06] 今日は、部屋のそうじをしました。 | Hôm nay mình đã dọn phòng.&#10;[00:11] 私の部屋はいつも汚いです。 | Phòng mình lúc nào cũng bừa bộn."
+          ></textarea>
+          <div class="manual-footer">
+            <label class="checkbox-field">
+              <input id="manual-opt-translate" type="checkbox" checked />
+              <span>Tự động dịch các câu chưa có nghĩa tiếng Việt</span>
+            </label>
+            <button id="btn-manual-import" class="btn-primary">Tạo bài học Shadowing</button>
+          </div>
+          <div id="manual-embed-status" class="status-banner hidden"></div>
+        </div>
+      </section>
+
+      <!-- Saved Lessons Grid -->
+      <section class="library-section">
+        <div class="section-head">
+          <div>
+            <h2>Thư viện video của bạn</h2>
+            <span id="library-count" class="muted-count">0 bài học</span>
+          </div>
+          <div class="topbar-actions">
+            <button id="btn-export-backup" class="mini-pill-btn" title="Xuất toàn bộ thư viện bài học ra file .json để sao lưu">💾 Sao lưu</button>
+            <label class="mini-pill-btn" style="cursor:pointer;" title="Khôi phục thư viện bài học từ file .json">
+              <span>📥 Khôi phục</span>
+              <input id="input-import-backup" type="file" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+        <div id="lessons-grid" class="lessons-grid">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ===================== MODALS ===================== -->
+  <!-- Quick Embed Modal (from Studio) -->
+  <div id="modal-embed" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-embed-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h2 id="modal-embed-title">Nhúng video YouTube mới</h2>
+        <button class="modal-close" data-close-modal="modal-embed" aria-label="Đóng">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Dán bất kỳ link YouTube nào (tiếng Nhật, tiếng Anh, tiếng Hàn...). Hệ thống sẽ tự lấy phụ đề theo mốc thời gian, tách cụm + Furigana và dịch sang tiếng Việt.</p>
+        <div class="url-input-group">
+          <input id="modal-yt-url" type="url" class="url-input" placeholder="https://www.youtube.com/watch?v=..." />
+          <button id="btn-modal-inspect" class="btn-secondary">Kiểm tra</button>
+        </div>
+
+        <div id="modal-inspect-preview" class="inspect-preview hidden">
+          <img id="modal-preview-thumb" class="preview-thumb" src="" alt="Thumbnail" />
+          <div class="preview-info">
+            <h3 id="modal-preview-title"></h3>
+            <p id="modal-preview-channel"></p>
+            <div class="preview-controls">
+              <label class="inline-field">
+                <span>Phụ đề:</span>
+                <select id="modal-track-select"></select>
+              </label>
+            </div>
+            <p id="modal-track-warning" class="warning-text hidden"></p>
+          </div>
+        </div>
+
+        <div class="modal-options-row">
+          <label class="checkbox-field">
+            <input id="modal-opt-translate" type="checkbox" checked />
+            <span>Tự động dịch tiếng Việt</span>
+          </label>
+          <label class="checkbox-field">
+            <input id="modal-opt-merge" type="checkbox" checked />
+            <span>Gộp câu tự nhiên để shadowing</span>
+          </label>
+        </div>
+        <div id="modal-embed-status" class="status-banner hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" data-close-modal="modal-embed">Đóng</button>
+        <button id="btn-modal-open-manual" class="btn-secondary">Nhập SRT thủ công</button>
+        <button id="btn-modal-import" class="btn-primary">Nhúng &amp; Mở bài học</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <div id="modal-shortcuts" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-shortcuts-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-shortcuts-title">Phím tắt luyện Shadowing</h2>
+        <button class="modal-close" data-close-modal="modal-shortcuts" aria-label="Đóng">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="shortcuts-grid">
+          <div class="shortcut-item"><kbd>Space</kbd><span>Phát / Tạm dừng video</span></div>
+          <div class="shortcut-item"><kbd>←</kbd> / <kbd>A</kbd><span>Quay lại câu trước</span></div>
+          <div class="shortcut-item"><kbd>→</kbd> / <kbd>D</kbd><span>Chuyển sang câu tiếp theo</span></div>
+          <div class="shortcut-item"><kbd>R</kbd><span>Phát lại câu hiện tại từ đầu</span></div>
+          <div class="shortcut-item"><kbd>L</kbd><span>Bật / Tắt lặp vô hạn 1 câu</span></div>
+          <div class="shortcut-item"><kbd>P</kbd><span>Bật / Tắt Tự ngắt câu</span></div>
+          <div class="shortcut-item"><kbd>F</kbd><span>Bật / Tắt Furigana</span></div>
+          <div class="shortcut-item"><kbd>T</kbd><span>Bật / Tắt Bản dịch tiếng Việt</span></div>
+          <div class="shortcut-item"><kbd>V</kbd><span>Ẩn / Hiện khung video</span></div>
+          <div class="shortcut-item"><kbd>G</kbd><span>Bắt đầu / Dừng thu âm giọng nói</span></div>
+          <div class="shortcut-item"><kbd>M</kbd><span>Tắt / Bật âm thanh</span></div>
+          <div class="shortcut-item"><kbd>N</kbd><span>Chuyển Nền tối / Nền sáng</span></div>
+          <div class="shortcut-item"><kbd>[</kbd> / <kbd>]</kbd><span>Giảm / Tăng tốc độ phát</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Transcript Editor Modal -->
+  <div id="modal-editor" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-editor-title">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <h2 id="modal-editor-title">Chỉnh sửa bản chép &amp; Mốc thời gian</h2>
+        <button class="modal-close" data-close-modal="modal-editor" aria-label="Đóng">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="editor-toolbar">
+          <button id="btn-editor-retranslate" class="btn-secondary">🌐 Dịch lại toàn bộ sang tiếng Việt</button>
+          <button id="btn-editor-add-row" class="btn-secondary">+ Thêm câu mới</button>
+        </div>
+        <div id="editor-rows" class="editor-rows"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" data-close-modal="modal-editor">Hủy</button>
+        <button id="btn-editor-save" class="btn-primary">Lưu &amp; Cập nhật Furigana</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- iPad / Mobile QR Modal -->
+  <div id="modal-ipad" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-ipad-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-ipad-title">Mở ShadowTube trên iPad / Điện thoại</h2>
+        <button class="modal-close" data-close-modal="modal-ipad" aria-label="Đóng">×</button>
+      </div>
+      <div class="modal-body ipad-modal-body">
+        <p class="modal-desc">Đảm bảo iPad đang kết nối <strong>cùng mạng Wi-Fi</strong> với máy tính này, sau đó mở Camera trên iPad quét mã QR bên dưới:</p>
+        <div class="qr-box">
+          <img id="ipad-qr-img" src="" alt="QR Code kết nối iPad" />
+        </div>
+        <div class="lan-url-row">
+          <input id="ipad-lan-url" type="text" class="url-input" readonly value="Đang lấy địa chỉ mạng..." />
+          <button id="btn-copy-lan-url" class="btn-primary">Sao chép</button>
+        </div>
+        <div class="ipad-tips">
+          <p>💡 <strong>Mẹo dùng như app thật trên iPad:</strong> Mở bằng <strong>Safari</strong> → bấm nút <strong>Chia sẻ (↑)</strong> → chọn <strong>Thêm vào Màn hình chính</strong>.</p>
+          <p>🛡️ Nếu iPad báo không kết nối được, hãy chạy 1 lần file <code>allow_ipad_firewall.bat</code> trong thư mục ứng dụng để cho phép tường lửa Windows mở cổng 8765.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script type="module" src="/static/js/app.js?v=9"></script>
+</body>
+</html>
