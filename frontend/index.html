@@ -30,10 +30,46 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Sans+JP:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=9" />
+  <link rel="stylesheet" href="/static/styles.css?v=11" />
 </head>
 <body>
   <div id="app" class="app-shell">
+    <!-- ===================== GLOBAL APP TASKBAR ===================== -->
+    <nav class="app-taskbar" aria-label="Điều hướng chính">
+      <button id="btn-brand-home" class="taskbar-brand" title="ShadowTube">
+        <span class="taskbar-logo">▶</span>
+        <span class="taskbar-brand-text">ShadowTube</span>
+      </button>
+
+      <div class="taskbar-nav" role="tablist">
+        <button class="taskbar-tab active" data-nav="studio" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+          <span>Shadowing</span>
+        </button>
+        <button class="taskbar-tab" data-nav="library" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          <span>Thư viện</span>
+        </button>
+        <button class="taskbar-tab" data-nav="kanji" role="tab" aria-selected="false">
+          <span class="taskbar-kanji-glyph">漢</span>
+          <span>Học Kanji N5</span>
+          <span id="taskbar-kanji-badge" class="taskbar-badge">161</span>
+        </button>
+      </div>
+
+      <div class="taskbar-utils">
+        <button id="btn-ipad-connect" class="pill-btn" title="Lấy link & mã QR để mở trên iPad / Điện thoại">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          <span class="hide-sm">iPad</span>
+        </button>
+        <button id="btn-toggle-theme" class="pill-btn" title="Chuyển Nền tối / Nền sáng (N)">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg class="icon-sun hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+          <span class="label-theme hide-sm">Nền tối</span>
+        </button>
+      </div>
+    </nav>
+
     <!-- ===================== STUDIO VIEW ===================== -->
     <div id="studio-view" class="studio-view">
       <!-- Top Bar -->
@@ -63,15 +99,6 @@
           <button id="btn-open-embed-studio" class="pill-btn pill-btn-accent" title="Nhúng video YouTube mới">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
             <span>Nhúng YouTube</span>
-          </button>
-          <button id="btn-ipad-connect" class="pill-btn" title="Lấy link & mã QR để mở trên iPad / Điện thoại cùng Wi-Fi">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
-            <span>Mở trên iPad</span>
-          </button>
-          <button id="btn-toggle-theme" class="pill-btn" title="Chuyển Nền tối / Nền sáng (N)">
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-            <svg class="icon-sun hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-            <span class="label-theme">Nền tối</span>
           </button>
           <button id="btn-shortcuts" class="pill-btn" title="Xem danh sách phím tắt (?)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M9 13h6"/></svg>
@@ -343,11 +370,6 @@
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="btn-toggle-theme-lib" class="pill-btn" title="Chuyển Nền tối / Nền sáng (N)">
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-            <svg class="icon-sun hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-            <span class="label-theme">Nền tối</span>
-          </button>
           <button id="btn-return-studio" class="pill-btn pill-btn-soft-blue hidden">
             <span>Tiếp tục bài đang học →</span>
           </button>
@@ -458,6 +480,11 @@
           <!-- Populated dynamically -->
         </div>
       </section>
+    </div>
+
+    <!-- ===================== KANJI N5 VIEW ===================== -->
+    <div id="kanji-view" class="kanji-view hidden">
+      <!-- Rendered dynamically by KanjiStudio -->
     </div>
   </div>
 
@@ -608,6 +635,6 @@
 
   <!-- YouTube IFrame API -->
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/static/js/app.js?v=10"></script>
+  <script type="module" src="/static/js/app.js?v=11"></script>
 </body>
 </html>

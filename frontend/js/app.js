@@ -1,6 +1,7 @@
-import { YouTubePlayerController } from "./youtubePlayer.js?v=7";
-import { evaluateDictation, generateNextHint } from "./dictation.js?v=7";
-import { VoiceRecorder } from "./recorder.js?v=7";
+import { YouTubePlayerController } from "./youtubePlayer.js?v=11";
+import { evaluateDictation, generateNextHint } from "./dictation.js?v=11";
+import { VoiceRecorder } from "./recorder.js?v=11";
+import { KanjiStudio } from "./kanji.js?v=11";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -48,6 +49,7 @@ const state = {
 const recorder = new VoiceRecorder();
 const lookupCache = new Map();
 let player = null;
+let kanjiStudio = null;
 let toastTimer = null;
 let videoRevealTimer = null;
 let ipadUnlockTimer = null;
@@ -142,15 +144,25 @@ async function apiJson(url, options = {}) {
 // ===================== VIEW SWITCHING =====================
 function showView(viewName) {
   state.view = viewName;
-  if (viewName === "library") {
+  $$(".taskbar-tab").forEach((tab) => {
+    const active = tab.dataset.nav === viewName;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+
+  if (viewName !== "studio") {
     player?.pause();
-    $("#studio-view").classList.add("hidden");
-    $("#library-view").classList.remove("hidden");
+  }
+
+  $("#studio-view").classList.toggle("hidden", viewName !== "studio");
+  $("#library-view").classList.toggle("hidden", viewName !== "library");
+  $("#kanji-view").classList.toggle("hidden", viewName !== "kanji");
+
+  if (viewName === "library") {
     $("#btn-return-studio").classList.toggle("hidden", !state.lesson);
     refreshLibraryList();
-  } else {
-    $("#library-view").classList.add("hidden");
-    $("#studio-view").classList.remove("hidden");
+  } else if (viewName === "kanji") {
+    kanjiStudio?.init();
   }
 }
 
@@ -884,13 +896,18 @@ function applyTheme(isDark, persist = true) {
   const metaApple = $("#meta-apple-status");
   if (metaApple) metaApple.setAttribute("content", state.darkMode ? "black-translucent" : "default");
 
-  $$("#btn-toggle-theme, #btn-toggle-theme-lib").forEach((btn) => {
+  $$("#btn-toggle-theme").forEach((btn) => {
     btn.classList.toggle("active", state.darkMode);
     btn.querySelector(".icon-moon")?.classList.toggle("hidden", state.darkMode);
     btn.querySelector(".icon-sun")?.classList.toggle("hidden", !state.darkMode);
     const lbl = btn.querySelector(".label-theme");
     if (lbl) lbl.textContent = state.darkMode ? "Nền sáng" : "Nền tối";
   });
+
+  if (kanjiStudio?.initialized && state.view === "kanji") {
+    kanjiStudio.mainCanvasCtrl?.redraw();
+    kanjiStudio.stripControllers?.forEach((s) => s.ctrl.redraw());
+  }
 
   if (persist) {
     try {
@@ -1349,6 +1366,25 @@ function bindEvents() {
     tab.addEventListener("click", () => switchMode(tab.dataset.mode));
   });
 
+  // Global App Taskbar navigation
+  $("#btn-brand-home").addEventListener("click", () => {
+    showView(state.lesson ? "studio" : "library");
+  });
+  $$(".taskbar-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.nav;
+      if (target === "studio" && !state.lesson) {
+        if (state.lessons.length) {
+          openLessonById(state.lessons[0].id);
+        } else {
+          showView("library");
+        }
+        return;
+      }
+      showView(target);
+    });
+  });
+
   // Topbar actions
   $("#btn-open-embed-studio").addEventListener("click", () => {
     setBanner($("#modal-embed-status"), "", "");
@@ -1360,7 +1396,6 @@ function bindEvents() {
   });
   $("#btn-ipad-connect").addEventListener("click", openIpadModal);
   $("#btn-toggle-theme").addEventListener("click", toggleTheme);
-  $("#btn-toggle-theme-lib").addEventListener("click", toggleTheme);
   $("#btn-copy-lan-url").addEventListener("click", async () => {
     const val = $("#ipad-lan-url").value;
     try {
@@ -1772,13 +1807,18 @@ function bindEvents() {
       return;
     }
 
-    // Ignore when typing in inputs or when modal is open or in library view
+    // Ignore when typing in inputs or when modal is open
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     if ($$(".modal-backdrop:not(.hidden)").length > 0) return;
-    if (state.view !== "studio") return;
 
     const k = e.key.toLowerCase();
+    if (k === "n") {
+      e.preventDefault();
+      toggleTheme();
+      return;
+    }
+    if (state.view !== "studio") return;
     if (e.code === "Space") {
       e.preventDefault();
       $("#btn-play-pause").click();
@@ -1842,6 +1882,7 @@ async function init() {
     },
   });
 
+  kanjiStudio = new KanjiStudio($("#kanji-view"), showToast);
   bindEvents();
   try {
     applyTheme(localStorage.getItem("shadowtube_theme") === "dark", false);

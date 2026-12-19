@@ -2502,7 +2502,1006 @@ html[data-theme="dark"] .qr-box {
   border-color: #334155;
 }
 
+/* ===================== GLOBAL APP TASKBAR ===================== */
+.app-taskbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 15px;
+  padding: 8px 14px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-card);
+  position: sticky;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  z-index: 60;
+  flex-wrap: wrap;
+}
+
+.taskbar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+}
+
+.taskbar-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.9rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.32);
+}
+
+.taskbar-brand-text {
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-main);
+}
+
+.taskbar-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 4px;
+}
+
+.taskbar-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 8px;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.taskbar-tab svg {
+  width: 16px;
+  height: 16px;
+}
+
+.taskbar-kanji-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary);
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.taskbar-tab:hover {
+  color: var(--text-main);
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.taskbar-tab.active {
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 2px 9px rgba(37, 99, 235, 0.32);
+}
+
+.taskbar-tab.active .taskbar-kanji-glyph {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.taskbar-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--primary);
+}
+
+.taskbar-tab.active .taskbar-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.taskbar-utils {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ===================== KANJI N5 STUDIO ===================== */
+.kanji-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.kanji-header-card {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 18px 22px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kanji-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.kanji-main-title {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.kanji-main-sub {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.kanji-mode-tabs {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 4px;
+}
+
+.kanji-progress-bar {
+  width: 100%;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.kanji-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #2563eb, #16a34a);
+  border-radius: 99px;
+  transition: width 0.3s ease;
+}
+
+.kanji-filter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kanji-search-input {
+  width: 100%;
+  padding: 9px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  font-size: 0.88rem;
+  background: var(--surface-soft);
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.kanji-search-input:focus {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+
+.kanji-lesson-strip {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.kanji-lesson-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-body);
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-size: 0.79rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.kanji-lesson-pill:hover {
+  border-color: var(--primary-border);
+  color: var(--primary);
+}
+
+.kanji-lesson-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+/* Study 2-column layout */
+.kanji-study-layout {
+  display: grid;
+  grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.kanji-grid-panel {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: var(--shadow-card);
+  max-height: calc(100vh - 180px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 84px;
+}
+
+.kanji-grid-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 0 2px;
+}
+
+.kanji-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.kanji-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 14px 6px 9px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  transition: all 0.15s ease;
+}
+
+.kanji-tile:hover {
+  border-color: var(--primary-border);
+  transform: translateY(-1px);
+}
+
+.kanji-tile.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-active);
+}
+
+.kanji-tile.mastered {
+  border-color: rgba(22, 163, 74, 0.45);
+}
+
+.kanji-tile-group {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--text-subtle);
+}
+
+.kanji-tile-star {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  font-size: 0.72rem;
+  color: #f59e0b;
+}
+
+.kanji-tile-check {
+  position: absolute;
+  bottom: 4px;
+  right: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #16a34a;
+}
+
+.kanji-tile-char {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text-main);
+}
+
+.kanji-tile-hv {
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Kanji Detail Card (DungMori inspired!) */
+.kanji-detail-card {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 20px 24px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.kanji-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.kanji-hv-lockup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.kanji-hv-ribbon {
+  display: inline-flex;
+  align-items: center;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 5px 15px;
+  border-radius: 9px;
+}
+
+.kanji-lesson-badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.kanji-detail-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.control-pill.active-green {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: #22c55e;
+  color: #15803d;
+}
+
+.kanji-detail-body {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.kanji-left-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.kanji-canvas-tabs {
+  display: inline-flex;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.k-subtab {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 6px 8px;
+  border-radius: 7px;
+  transition: all 0.15s;
+}
+
+.k-subtab.active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.kanji-square-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--surface-soft);
+  border: 2px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kanji-crosshair {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), rgba(148, 163, 184, 0.45) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(148, 163, 184, 0.45) 50%, transparent calc(50% + 0.5px));
+}
+
+.kanji-svg-holder,
+.kanji-draw-holder {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kanji-fallback-glyph {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 8.5rem;
+  font-weight: 500;
+  color: var(--text-main);
+  line-height: 1;
+}
+
+.kanjivg-svg {
+  width: 88%;
+  height: 88%;
+  display: block;
+}
+
+.kanjivg-svg path {
+  stroke: var(--text-main) !important;
+  stroke-width: 3.6 !important;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.kanjivg-svg text {
+  fill: var(--primary) !important;
+  font-size: 8.5px !important;
+  font-weight: 700;
+  font-family: "Be Vietnam Pro", sans-serif;
+}
+
+.kanji-draw-ghost {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 9.2rem;
+  font-weight: 400;
+  color: rgba(148, 163, 184, 0.28);
+  pointer-events: none;
+  user-select: none;
+}
+
+.kanji-main-canvas {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.kanji-canvas-tools {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.kanji-readings-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 10px 12px;
+}
+
+.kanji-reading-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.reading-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tag-kun {
+  background: rgba(100, 116, 139, 0.18);
+  color: var(--text-body);
+}
+
+.tag-on {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.reading-val {
+  font-family: "Noto Sans JP", sans-serif;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+/* Vocabulary Table */
+.kanji-right-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kanji-ex-header {
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.kanji-ex-list {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.kanji-ex-row {
+  display: grid;
+  grid-template-columns: minmax(135px, 1.15fr) minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.kanji-ex-row:last-child {
+  border-bottom: none;
+}
+
+.kanji-ex-row.alt {
+  background: var(--surface-soft);
+}
+
+.kanji-ex-word-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.kanji-ex-reading {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 0.74rem;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.kanji-ex-word {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.kanji-ex-meaning {
+  font-size: 0.88rem;
+  font-style: italic;
+  color: var(--text-body);
+  line-height: 1.4;
+}
+
+/* Multi-box Practice Strip (Workbook Row) */
+.kanji-practice-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.kanji-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.kanji-practice-strip {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+
+.kanji-practice-cell {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to right, transparent calc(50% - 0.5px), rgba(148, 163, 184, 0.35) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), rgba(148, 163, 184, 0.35) 50%, transparent calc(50% + 0.5px));
+}
+
+.practice-ghost {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 3.6rem;
+  color: rgba(148, 163, 184, 0.28);
+  pointer-events: none;
+  user-select: none;
+}
+
+.practice-strip-canvas {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.kanji-nav-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* Flashcard Mode */
+.fc-container,
+.quiz-container {
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fc-topbar,
+.quiz-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fc-card {
+  position: relative;
+  min-height: 320px;
+  background: var(--surface);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 20px;
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  padding: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.fc-card:hover {
+  border-color: var(--primary-border);
+}
+
+.fc-face {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.fc-card:not(.flipped) .fc-back {
+  display: none;
+}
+
+.fc-card.flipped .fc-front {
+  display: none;
+}
+
+.fc-tap-hint {
+  font-size: 0.78rem;
+  color: var(--text-subtle);
+}
+
+.fc-big-kanji {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 7.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text-main);
+}
+
+.fc-front-hv {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--primary);
+  letter-spacing: 0.05em;
+}
+
+.fc-back-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fc-back-kanji {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 3.4rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fc-back-readings {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+.fc-ex-box {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fc-ex-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.fc-ex-line small {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.fc-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Quiz Mode */
+.quiz-card {
+  background: var(--surface);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 26px 24px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.quiz-prompt-big {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text-main);
+  text-align: center;
+}
+
+.quiz-prompt-big.is-text {
+  font-family: "Be Vietnam Pro", sans-serif;
+  font-size: 2.1rem;
+  color: var(--primary);
+}
+
+.quiz-prompt-sub {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.quiz-options {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.quiz-opt-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  transition: all 0.15s;
+}
+
+.quiz-opt-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.quiz-opt-main {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.quiz-opt-btn.is-kanji .quiz-opt-main {
+  font-family: "Noto Sans JP", sans-serif;
+  font-size: 2.4rem;
+}
+
+.quiz-opt-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.quiz-opt-btn.correct {
+  background: rgba(22, 163, 74, 0.16);
+  border-color: #22c55e;
+}
+
+.quiz-opt-btn.wrong {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: #ef4444;
+}
+
+.quiz-next-wrap {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.quiz-score-big {
+  font-size: 2.2rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+
+.quiz-missed-list {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quiz-missed-chips {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.quiz-jump-btn {
+  font-size: 1.25rem;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.quiz-perfect-msg {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #16a34a;
+}
+
+html[data-theme="dark"] .kanji-lesson-badge,
+html[data-theme="dark"] .control-pill.active-green {
+  color: #4ade80;
+}
+
 /* ===================== RESPONSIVE ===================== */
+@media (max-width: 960px) {
+  .kanji-study-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .kanji-grid-panel {
+    position: static;
+    max-height: 220px;
+  }
+
+  .kanji-tile-grid {
+    grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  }
+}
+
 @media (max-width: 860px) {
   .app-shell {
     padding: 14px 14px 28px;
@@ -2517,9 +3516,40 @@ html[data-theme="dark"] .qr-box {
     height: 460px;
     min-height: 360px;
   }
+
+  .kanji-detail-body {
+    grid-template-columns: 1fr;
+  }
+
+  .kanji-left-box {
+    max-width: 300px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  .kanji-practice-strip {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 @media (max-width: 640px) {
+  .hide-sm {
+    display: none;
+  }
+
+  .taskbar-brand-text {
+    display: none;
+  }
+
+  .taskbar-tab {
+    padding: 7px 10px;
+    font-size: 0.8rem;
+  }
+
+  .quiz-options {
+    grid-template-columns: 1fr;
+  }
+
   .shortcuts-grid {
     grid-template-columns: 1fr;
   }
