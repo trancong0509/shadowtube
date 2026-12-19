@@ -1,9 +1,69 @@
-import { KANJI_DATA, KANJI_LESSONS } from "./kanjiData.js?v=11";
+import { KANJI_DATA, KANJI_LESSONS } from "./kanjiData.js?v=12";
+import { fetchKanjiVgSvg, mountGuidedStrokeWriter } from "./strokeGrader.js?v=12";
 
-const LS_MASTERED = "shadowtube_kanji_mastered_v1";
+const LS_STAGES = "shadowtube_kanji_stages_v1";
+const LS_MASTERED_LEGACY = "shadowtube_kanji_mastered_v1";
 const LS_STARRED = "shadowtube_kanji_starred_v1";
+const LS_STUDY_SECONDS = "shadowtube_kanji_study_seconds_v1";
 
-const svgCache = new Map();
+/**
+ * Mastery stage definitions (inspired by Brain-Map Kanji progression):
+ *  0: Chưa học
+ * -1: Bị sai, cần ôn lại
+ *  1: Đã học thẻ, chờ kiểm tra Cấp 1
+ *  2: Đạt Cấp 1 — Thuộc mặt chữ & Hán Việt
+ *  3: Đạt Cấp 2 — Thuộc từ ghép & cách đọc
+ *  4: Đạt Cấp 3 — Viết đúng nét & thứ tự
+ *  5: Đạt Cấp 4 — Thành thạo toàn diện (Vàng óng)
+ */
+export const STAGE_META = {
+  0: { key: "unseen", short: "Chưa học", label: "Chưa học", cls: "st-unseen" },
+  [-1]: { key: "wrong", short: "Cần ôn lại", label: "Bị sai, phải học lại", cls: "st-wrong" },
+  1: { key: "learning", short: "Chờ thi C1", label: "Đã học, chờ kiểm tra", cls: "st-learning" },
+  2: { key: "lv1", short: "Cấp 1 · Mặt chữ", label: "Cấp 1: Thuộc mặt chữ", cls: "st-lv1" },
+  3: { key: "lv2", short: "Cấp 2 · Từ ghép", label: "Cấp 2: Thuộc từ ghép", cls: "st-lv2" },
+  4: { key: "lv3", short: "Cấp 3 · Viết nét", label: "Cấp 3: Viết đúng nét", cls: "st-lv3" },
+  5: { key: "lv4", short: "Cấp 4 · Thành thạo", label: "Cấp 4: Thành thạo", cls: "st-lv4" },
+};
+
+const LEVEL_INFO = {
+  1: {
+    level: 1,
+    targetStage: 2,
+    badge: "Cấp độ 1",
+    title: "Thuộc mặt chữ & Hán Việt",
+    desc: "Nhận diện 2 chiều Kanji ↔ Âm Hán Việt & nghĩa chính. Vượt qua để lên mốc Xanh lá.",
+    colorCls: "lv-card-1",
+    icon: "🟢",
+  },
+  2: {
+    level: 2,
+    targetStage: 3,
+    badge: "Cấp độ 2",
+    title: "Thuộc từ ghép & cách đọc",
+    desc: "Luyện đọc & hiểu các từ ghép thực tế đi kèm (花火, 火曜日, 一生懸命...). Vượt qua để lên mốc Xanh dương.",
+    colorCls: "lv-card-2",
+    icon: "🔵",
+  },
+  3: {
+    level: 3,
+    targetStage: 4,
+    badge: "Cấp độ 3",
+    title: "Viết đúng nét & thứ tự",
+    desc: "Viết từng nét bằng Apple Pencil / ngón tay / chuột, chấm điểm tự động theo nét chuẩn KanjiVG. Vượt qua để lên mốc Tím.",
+    colorCls: "lv-card-3",
+    icon: "🟣",
+  },
+  4: {
+    level: 4,
+    targetStage: 5,
+    badge: "Cấp độ 4",
+    title: "Phản xạ tổng hợp (Thành thạo)",
+    desc: "Nghe phát âm 🔊 + gõ cách đọc Hiragana chuẩn không cần gợi ý. Hoàn thành để đạt huy hiệu Vàng óng 🏆.",
+    colorCls: "lv-card-4",
+    icon: "🟡",
+  },
+};
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -22,6 +82,14 @@ function stripAccents(str) {
     .toLowerCase();
 }
 
+function normalizeKana(str) {
+  return String(str || "")
+    .normalize("NFKC")
+    .replace(/[\s・～〜\-/]+/g, "")
+    .replace(/[\u30a1-\u30f6]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60))
+    .trim();
+}
+
 function speakJa(text) {
   if (!window.speechSynthesis || !text) return;
   try {
@@ -32,7 +100,57 @@ function speakJa(text) {
     utter.rate = 0.88;
     window.speechSynthesis.speak(utter);
   } catch {
-    // Ignore speech synthesis restrictions
+    // Ignore speech synthesis errors
+  }
+}
+
+function formatStudyDuration(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h} giờ ${m} phút`;
+  if (m > 0) return `${m} phút`;
+  return `${s} giây`;
+}
+
+function loadStages() {
+  let map = {};
+  try {
+    const raw = localStorage.getItem(LS_STAGES);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") map = parsed;
+    }
+  } catch {
+    map = {};
+  }
+  // Migrate legacy mastered Set cleanly on first run
+  try {
+    const legacyRaw = localStorage.getItem(LS_MASTERED_LEGACY);
+    if (legacyRaw) {
+      const arr = JSON.parse(legacyRaw);
+      if (Array.isArray(arr)) {
+        let changed = false;
+        for (const ch of arr) {
+          if (map[ch] === undefined) {
+            map[ch] = 2; // Level 1 passed
+            changed = true;
+          }
+        }
+        if (changed) saveStages(map);
+      }
+    }
+  } catch {
+    // Ignore migration errors
+  }
+  return map;
+}
+
+function saveStages(map) {
+  try {
+    localStorage.setItem(LS_STAGES, JSON.stringify(map));
+  } catch {
+    // Ignore quota errors
   }
 }
 
@@ -54,26 +172,7 @@ function saveSet(key, set) {
   }
 }
 
-async function fetchKanjiVgSvg(char) {
-  const code = char.codePointAt(0).toString(16).padStart(5, "0");
-  if (svgCache.has(code)) return svgCache.get(code);
-  const url = `https://cdn.jsdelivr.net/gh/KanjiVG/kanjivg@master/kanji/${code}.svg`;
-  try {
-    const resp = await fetch(url);
-    if (!resp.ok) throw new Error("SVG not found");
-    const raw = await resp.text();
-    // Extract clean <svg> element only (strips XML/DOCTYPE header)
-    const start = raw.indexOf("<svg");
-    const svgText = start >= 0 ? raw.slice(start) : raw;
-    svgCache.set(code, svgText);
-    return svgText;
-  } catch {
-    svgCache.set(code, null);
-    return null;
-  }
-}
-
-function attachDrawingCanvas(canvas, strokesRef, onChange) {
+function attachDrawingCanvas(canvas, strokesRef) {
   const ctx = canvas.getContext("2d");
   let drawing = false;
   let currentPath = [];
@@ -100,9 +199,7 @@ function attachDrawingCanvas(canvas, strokesRef, onChange) {
       }
       ctx.beginPath();
       ctx.moveTo(path[0].x, path[0].y);
-      for (let i = 1; i < path.length; i++) {
-        ctx.lineTo(path[i].x, path[i].y);
-      }
+      for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y);
       ctx.stroke();
     }
   };
@@ -122,7 +219,6 @@ function attachDrawingCanvas(canvas, strokesRef, onChange) {
     currentPath = [getPoint(e)];
     strokesRef.list.push(currentPath);
     redraw();
-    onChange?.();
   });
 
   canvas.addEventListener("pointermove", (e) => {
@@ -146,21 +242,29 @@ export class KanjiStudio {
   constructor(rootEl, showToast) {
     this.root = rootEl;
     this.showToast = showToast;
-    this.mastered = loadSet(LS_MASTERED);
-    this.starred = loadSet(LS_STARRED);
 
-    this.lessonFilter = 1; // 1..14 | 'all' | 'starred' | 'unmastered' | 'mastered'
+    this.stages = loadStages(); // { "一": 0|-1|1|2|3|4|5 }
+    this.starred = loadSet(LS_STARRED);
+    this.studySeconds = Number(localStorage.getItem(LS_STUDY_SECONDS) || 0);
+    this.studyTimer = null;
+
+    this.lessonFilter = 1; // 1..14 | 'all' | 'starred'
+    this.stageFilter = "all"; // 'all' | 0 | -1 | 1 | 2 | 3 | 4 | 5
     this.searchQuery = "";
-    this.subMode = "study"; // 'study' | 'flashcard' | 'quiz'
+
+    this.subMode = "roadmap"; // 'roadmap' | 'study' | 'practice' | 'flashcard'
     this.selectedKanji = KANJI_DATA[0].kanji;
     this.canvasMode = "stroke"; // 'stroke' | 'draw'
     this.showGhostTrace = true;
     this.animTimer = null;
 
-    // Drawing state
     this.mainStrokes = { list: [] };
     this.mainCanvasCtrl = null;
     this.stripControllers = [];
+
+    // Active Level Practice Session (Levels 1..4)
+    this.session = null;
+    this.activeGrader = null;
 
     // Flashcard state
     this.fcDeck = [];
@@ -168,20 +272,11 @@ export class KanjiStudio {
     this.fcFlipped = false;
     this.fcShowHint = false;
 
-    // Quiz state
-    this.quizType = "hanviet"; // 'hanviet' | 'reading' | 'kanji'
-    this.quizItems = [];
-    this.quizIdx = 0;
-    this.quizScore = 0;
-    this.quizStreak = 0;
-    this.quizMissed = [];
-    this.quizAnswered = false;
-    this.quizFinished = false;
-
     this.initialized = false;
   }
 
   init() {
+    this.startStudyClock();
     if (this.initialized) {
       this.render();
       return;
@@ -190,18 +285,59 @@ export class KanjiStudio {
     this.render();
   }
 
-  getFilteredList() {
+  pauseClock() {
+    clearInterval(this.studyTimer);
+    this.studyTimer = null;
+  }
+
+  startStudyClock() {
+    if (this.studyTimer) return;
+    this.studyTimer = setInterval(() => {
+      if (document.hidden || this.root.classList.contains("hidden")) return;
+      this.studySeconds += 5;
+      try {
+        localStorage.setItem(LS_STUDY_SECONDS, String(this.studySeconds));
+      } catch {
+        // Ignore storage error
+      }
+      const el = this.root.querySelector("#kanji-study-time-val");
+      if (el) el.textContent = formatStudyDuration(this.studySeconds);
+    }, 5000);
+  }
+
+  getStage(kanji) {
+    const v = this.stages[kanji];
+    return v === undefined ? 0 : Number(v);
+  }
+
+  setStage(kanji, newStage) {
+    this.stages[kanji] = newStage;
+    saveStages(this.stages);
+  }
+
+  promoteStage(kanji, targetStage) {
+    const cur = this.getStage(kanji);
+    const next = cur < targetStage ? targetStage : cur;
+    this.setStage(kanji, next);
+    return next > cur;
+  }
+
+  getStageCounts(list = KANJI_DATA) {
+    const counts = { 0: 0, [-1]: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    for (const k of list) {
+      const st = this.getStage(k.kanji);
+      counts[st] = (counts[st] || 0) + 1;
+    }
+    return counts;
+  }
+
+  getScopeList() {
     let list = KANJI_DATA;
     if (typeof this.lessonFilter === "number") {
       list = list.filter((k) => k.lesson === this.lessonFilter);
     } else if (this.lessonFilter === "starred") {
       list = list.filter((k) => this.starred.has(k.kanji));
-    } else if (this.lessonFilter === "mastered") {
-      list = list.filter((k) => this.mastered.has(k.kanji));
-    } else if (this.lessonFilter === "unmastered") {
-      list = list.filter((k) => !this.mastered.has(k.kanji));
     }
-
     const q = this.searchQuery.trim();
     if (q) {
       const qNorm = stripAccents(q);
@@ -220,6 +356,14 @@ export class KanjiStudio {
     return list;
   }
 
+  getFilteredList() {
+    let list = this.getScopeList();
+    if (this.stageFilter !== "all") {
+      list = list.filter((k) => this.getStage(k.kanji) === Number(this.stageFilter));
+    }
+    return list;
+  }
+
   getSelectedItem(filtered) {
     const found = filtered.find((k) => k.kanji === this.selectedKanji);
     if (found) return found;
@@ -227,19 +371,7 @@ export class KanjiStudio {
       this.selectedKanji = filtered[0].kanji;
       return filtered[0];
     }
-    return null;
-  }
-
-  toggleMastered(kanji) {
-    if (this.mastered.has(kanji)) {
-      this.mastered.delete(kanji);
-      this.showToast(`Đã bỏ đánh dấu thuộc: ${kanji}`, 1200);
-    } else {
-      this.mastered.add(kanji);
-      this.showToast(`✓ Đã thuộc chữ ${kanji}!`, 1300);
-    }
-    saveSet(LS_MASTERED, this.mastered);
-    this.render();
+    return KANJI_DATA[0];
   }
 
   toggleStarred(kanji) {
@@ -253,70 +385,97 @@ export class KanjiStudio {
     this.render();
   }
 
-  buildFlashcardDeck(shuffle = false) {
-    const filtered = this.getFilteredList();
-    this.fcDeck = [...filtered];
-    if (shuffle) {
-      for (let i = this.fcDeck.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [this.fcDeck[i], this.fcDeck[j]] = [this.fcDeck[j], this.fcDeck[i]];
-      }
+  // ==================== LEVEL PRACTICE ENGINE (CẤP 1 -> CẤP 4) ====================
+  startLevelSession(level, onlyWrong = false) {
+    const scope = this.getScopeList();
+    let candidates = onlyWrong
+      ? KANJI_DATA.filter((k) => this.getStage(k.kanji) === -1)
+      : scope;
+
+    if (!candidates.length) {
+      this.showToast("Không có chữ nào phù hợp trong mục đang chọn!", 2000);
+      return;
     }
-    this.fcIdx = 0;
-    this.fcFlipped = false;
+
+    const targetStage = LEVEL_INFO[level].targetStage;
+    // Prioritize Kanji that haven't reached this level yet (or were marked wrong!)
+    const prioritized = [...candidates].sort((a, b) => {
+      const sa = this.getStage(a.kanji);
+      const sb = this.getStage(b.kanji);
+      const pa = sa === -1 ? 0 : sa < targetStage ? 1 : 2;
+      const pb = sb === -1 ? 0 : sb < targetStage ? 1 : 2;
+      if (pa !== pb) return pa - pb;
+      return Math.random() - 0.5;
+    });
+
+    const maxCount = level === 3 ? 6 : 10;
+    const picked = prioritized.slice(0, Math.min(maxCount, prioritized.length));
+    const distractorPool = scope.length >= 4 ? scope : KANJI_DATA;
+
+    const questions = picked.map((item, qNum) => this._buildLevelQuestion(item, level, distractorPool, qNum));
+
+    this.session = {
+      level,
+      onlyWrong,
+      questions,
+      idx: 0,
+      correctCount: 0,
+      streak: 0,
+      promoted: [],
+      demoted: [],
+      answered: false,
+      lastCorrect: false,
+      lastMessage: "",
+      finished: false,
+      lv3GuideVisible: true,
+      lv3StrokeText: "",
+      lv3Mistakes: 0,
+      lv4InputMode: "type", // 'type' | 'choice'
+    };
+
+    this.subMode = "practice";
+    this.render();
   }
 
-  startQuiz() {
-    const pool = this.getFilteredList();
-    const source = pool.length >= 4 ? pool : KANJI_DATA;
-    const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, Math.min(12, pool.length));
+  _buildLevelQuestion(item, level, pool, qNum) {
+    const distractors = [...pool]
+      .filter((x) => x.kanji !== item.kanji)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
 
-    this.quizItems = shuffled.map((item) => {
-      const distractors = [...source]
-        .filter((x) => x.kanji !== item.kanji)
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 3);
+    const ex = item.examples[Math.floor(Math.random() * item.examples.length)] || {
+      word: item.kanji,
+      reading: item.kun !== "—" ? item.kun : item.on,
+      meaning: item.hanViet,
+    };
 
-      if (this.quizType === "reading") {
-        const ex = item.examples[Math.floor(Math.random() * item.examples.length)];
-        const dReadings = distractors.map((d) => {
-          const de = d.examples[0];
-          return { label: de.reading, sub: de.meaning, correct: false };
-        });
-        const options = [{ label: ex.reading, sub: ex.meaning, correct: true }, ...dReadings].sort(
-          () => Math.random() - 0.5
-        );
-        return {
-          kanji: item.kanji,
-          promptBig: ex.word,
-          promptSub: `Nghĩa: ${ex.meaning} (${item.hanViet})`,
-          options,
-          answerLabel: ex.reading,
-        };
-      }
+    if (level === 1) {
+      // Alternate Kanji -> HanViet/Meaning AND HanViet/Meaning -> Kanji
+      const reverse = qNum % 2 === 1;
+      const summaryMeaning = item.examples
+        .slice(0, 2)
+        .map((e) => e.meaning)
+        .join(", ");
 
-      if (this.quizType === "kanji") {
-        const mainMeaning = item.examples[0]?.meaning || "";
+      if (reverse) {
         const options = [
           { label: item.kanji, sub: "", correct: true, isKanji: true },
           ...distractors.map((d) => ({ label: d.kanji, sub: "", correct: false, isKanji: true })),
         ].sort(() => Math.random() - 0.5);
         return {
-          kanji: item.kanji,
+          kind: "mcq",
+          item,
+          tag: "Cấp 1 · Chọn mặt chữ",
           promptBig: item.hanViet,
-          promptSub: `${mainMeaning} · 訓: ${item.kun} / 音: ${item.on}`,
+          promptIsText: true,
+          promptSub: `Nghĩa: ${summaryMeaning}`,
           options,
-          answerLabel: item.kanji,
+          answerDisplay: `${item.kanji} (${item.hanViet})`,
         };
       }
 
-      // Default: hanviet & meaning
-      const mainMeaning = item.examples
-        .slice(0, 2)
-        .map((e) => e.meaning)
-        .join(", ");
       const options = [
-        { label: item.hanViet, sub: mainMeaning, correct: true },
+        { label: item.hanViet, sub: summaryMeaning, correct: true },
         ...distractors.map((d) => ({
           label: d.hanViet,
           sub: d.examples
@@ -327,37 +486,152 @@ export class KanjiStudio {
         })),
       ].sort(() => Math.random() - 0.5);
       return {
-        kanji: item.kanji,
+        kind: "mcq",
+        item,
+        tag: "Cấp 1 · Nhận diện Hán Việt",
         promptBig: item.kanji,
         promptSub: `訓: ${item.kun}  ·  音: ${item.on}`,
         options,
-        answerLabel: `${item.hanViet} (${mainMeaning})`,
+        answerDisplay: `${item.hanViet} (${summaryMeaning})`,
       };
-    });
+    }
 
-    this.quizIdx = 0;
-    this.quizScore = 0;
-    this.quizStreak = 0;
-    this.quizMissed = [];
-    this.quizAnswered = false;
-    this.quizFinished = false;
+    if (level === 2) {
+      // Compound words & readings
+      const reverse = qNum % 2 === 1;
+      if (reverse) {
+        const options = [
+          { label: ex.word, sub: ex.reading, correct: true, isWord: true },
+          ...distractors.map((d) => {
+            const de = d.examples[0] || { word: d.kanji, reading: d.kun };
+            return { label: de.word, sub: de.reading, correct: false, isWord: true };
+          }),
+        ].sort(() => Math.random() - 0.5);
+        return {
+          kind: "mcq",
+          item,
+          ex,
+          tag: "Cấp 2 · Ghép từ theo nghĩa",
+          promptBig: ex.meaning,
+          promptIsText: true,
+          promptSub: `Chứa chữ ${item.kanji} (${item.hanViet})`,
+          speakWord: ex.word,
+          options,
+          answerDisplay: `${ex.word} (${ex.reading})`,
+        };
+      }
+
+      const options = [
+        { label: ex.reading, sub: ex.meaning, correct: true },
+        ...distractors.map((d) => {
+          const de = d.examples[0] || { word: d.kanji, reading: d.kun, meaning: d.hanViet };
+          return { label: de.reading, sub: de.meaning, correct: false };
+        }),
+      ].sort(() => Math.random() - 0.5);
+      return {
+        kind: "mcq",
+        item,
+        ex,
+        tag: "Cấp 2 · Đọc từ ghép đi kèm",
+        promptBig: ex.word,
+        promptSub: `Nghĩa: ${ex.meaning} · Hán Việt: ${item.hanViet}`,
+        speakWord: ex.word,
+        options,
+        answerDisplay: `${ex.reading} — ${ex.meaning}`,
+      };
+    }
+
+    if (level === 3) {
+      return {
+        kind: "write",
+        item,
+        ex,
+        tag: "Cấp 3 · Viết đúng nét & thứ tự",
+        answerDisplay: `${item.kanji} (${item.hanViet})`,
+      };
+    }
+
+    // Level 4: Boss Mastery — Audio + Type Hiragana (or quick choice toggle)
+    const options = [
+      { label: ex.reading, sub: `${ex.word} · ${item.hanViet}`, correct: true },
+      ...distractors.map((d) => {
+        const de = d.examples[0] || { word: d.kanji, reading: d.kun };
+        return { label: de.reading, sub: `${de.word} · ${d.hanViet}`, correct: false };
+      }),
+    ].sort(() => Math.random() - 0.5);
+
+    const acceptedReadings = ex.reading
+      .split("/")
+      .map((r) => normalizeKana(r))
+      .filter(Boolean);
+
+    return {
+      kind: "boss",
+      item,
+      ex,
+      tag: "Cấp 4 · Phản xạ tổng hợp (Thành thạo)",
+      speakWord: ex.word,
+      acceptedReadings,
+      options,
+      answerDisplay: `${ex.word} (${ex.reading}) — ${ex.meaning}`,
+    };
   }
 
+  recordSessionVerdict(kanji, isCorrect, message) {
+    const s = this.session;
+    if (!s || s.answered) return;
+    s.answered = true;
+    s.lastCorrect = isCorrect;
+    s.lastMessage = message;
+
+    const targetStage = LEVEL_INFO[s.level].targetStage;
+    if (isCorrect) {
+      s.correctCount++;
+      s.streak++;
+      const leveledUp = this.promoteStage(kanji, targetStage);
+      if (leveledUp && !s.promoted.includes(kanji)) {
+        s.promoted.push(kanji);
+      }
+    } else {
+      s.streak = 0;
+      this.setStage(kanji, -1);
+      if (!s.demoted.includes(kanji)) {
+        s.demoted.push(kanji);
+      }
+    }
+  }
+
+  buildFlashcardDeck(shuffle = false) {
+    const filtered = this.getFilteredList();
+    this.fcDeck = [...(filtered.length ? filtered : this.getScopeList())];
+    if (shuffle) {
+      for (let i = this.fcDeck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.fcDeck[i], this.fcDeck[j]] = [this.fcDeck[j], this.fcDeck[i]];
+      }
+    }
+    this.fcIdx = 0;
+    this.fcFlipped = false;
+  }
+
+  // ==================== RENDERING ====================
   render() {
     clearInterval(this.animTimer);
+    this.activeGrader = null;
+
+    const countsAll = this.getStageCounts(KANJI_DATA);
     const total = KANJI_DATA.length;
-    const masteredCount = this.mastered.size;
-    const pct = Math.round((masteredCount / total) * 100);
+    const passedAtLeastLv1 = countsAll[2] + countsAll[3] + countsAll[4] + countsAll[5];
+    const pct = Math.round((passedAtLeastLv1 / total) * 100);
+    const scopeList = this.getScopeList();
     const filtered = this.getFilteredList();
 
     const lessonPillsHtml = [
       { key: "all", label: `Tất cả (${total})` },
-      { key: "starred", label: `⭐ Cần ôn (${this.starred.size})` },
-      { key: "unmastered", label: `○ Chưa thuộc (${total - masteredCount})` },
-      { key: "mastered", label: `✓ Đã thuộc (${masteredCount})` },
+      { key: "starred", label: `⭐ Sao (${this.starred.size})` },
       ...KANJI_LESSONS.map((l) => {
         const items = KANJI_DATA.filter((k) => k.lesson === l.id);
-        const done = items.filter((k) => this.mastered.has(k.kanji)).length;
+        const done = items.filter((k) => this.getStage(k.kanji) >= 2).length;
         return { key: l.id, label: `${l.title} (${done}/${items.length})`, title: l.subtitle };
       }),
     ]
@@ -370,12 +644,14 @@ export class KanjiStudio {
       .join("");
 
     let bodyHtml = "";
-    if (this.subMode === "study") {
-      bodyHtml = this.renderStudyMode(filtered);
-    } else if (this.subMode === "flashcard") {
-      bodyHtml = this.renderFlashcardMode(filtered);
+    if (this.subMode === "roadmap") {
+      bodyHtml = this.renderRoadmapMode(countsAll, scopeList, filtered);
+    } else if (this.subMode === "study") {
+      bodyHtml = this.renderStudyMode(filtered.length ? filtered : scopeList);
+    } else if (this.subMode === "practice") {
+      bodyHtml = this.renderPracticeMode();
     } else {
-      bodyHtml = this.renderQuizMode(filtered);
+      bodyHtml = this.renderFlashcardMode(filtered);
     }
 
     const activeLessonObj =
@@ -387,20 +663,21 @@ export class KanjiStudio {
       <div class="kanji-header-card">
         <div class="kanji-header-top">
           <div>
-            <h1 class="kanji-main-title">Học Chữ Hán N5 (Bài 1 – 14)</h1>
+            <h1 class="kanji-main-title">Học Chữ Hán N5 theo Cấp độ (Bài 1 – 14)</h1>
             <p class="kanji-main-sub">
               ${
                 activeLessonObj && !this.searchQuery.trim()
                   ? `${activeLessonObj.title}: ${activeLessonObj.subtitle} · `
                   : ""
-              }Đã thuộc <strong>${masteredCount} / ${total}</strong> chữ (${pct}%)
+              }Đã đạt từ Cấp 1: <strong>${passedAtLeastLv1} / ${total}</strong> chữ (${pct}%) · Thành thạo Cấp 4: <strong>${countsAll[5]}</strong>
             </p>
           </div>
 
           <div class="kanji-mode-tabs" role="tablist">
-            <button class="mode-tab ${this.subMode === "study" ? "active" : ""}" data-k-mode="study">📖 Học &amp; Viết</button>
+            <button class="mode-tab ${this.subMode === "roadmap" ? "active" : ""}" data-k-mode="roadmap">🧠 Lộ trình &amp; Cấp độ</button>
+            <button class="mode-tab ${this.subMode === "study" ? "active" : ""}" data-k-mode="study">📖 Học &amp; Tra cứu</button>
+            <button class="mode-tab ${this.subMode === "practice" ? "active" : ""}" data-k-mode="practice">🚀 Luyện thi Cấp</button>
             <button class="mode-tab ${this.subMode === "flashcard" ? "active" : ""}" data-k-mode="flashcard">🃏 Flashcard</button>
-            <button class="mode-tab ${this.subMode === "quiz" ? "active" : ""}" data-k-mode="quiz">🎯 Trắc nghiệm</button>
           </div>
         </div>
 
@@ -423,37 +700,451 @@ export class KanjiStudio {
       ${bodyHtml}
     `;
 
-    this.bindRootEvents(filtered);
+    this.bindRootEvents(filtered.length ? filtered : scopeList);
 
     if (this.subMode === "study") {
-      const item = this.getSelectedItem(filtered);
+      const item = this.getSelectedItem(filtered.length ? filtered : scopeList);
       if (item) this.hydrateStudyInteractive(item);
+    } else if (this.subMode === "practice" && this.session && !this.session.finished) {
+      const q = this.session.questions[this.session.idx];
+      if (q?.kind === "write") {
+        this.hydrateLevel3Grader(q);
+      } else if (q?.kind === "boss" && this.session.lv4InputMode === "type") {
+        setTimeout(() => this.root.querySelector("#lv4-kana-input")?.focus(), 40);
+      }
     }
   }
 
+  renderRoadmapMode(countsAll, scopeList, filtered) {
+    const scopeCounts = this.getStageCounts(scopeList);
+    const passedTotal = countsAll[2] + countsAll[3] + countsAll[4] + countsAll[5];
+    const wrongTotal = countsAll[-1];
+
+    const legendStages = [0, -1, 1, 2, 3, 4, 5];
+    const legendHtml = legendStages
+      .map((st) => {
+        const meta = STAGE_META[st];
+        const active = String(this.stageFilter) === String(st);
+        return `
+          <button class="stage-legend-item ${active ? "active" : ""}" data-stage-filter="${st}">
+            <span class="stage-legend-count">${countsAll[st]}</span>
+            <span class="stage-swatch ${meta.cls}">${st === 1 ? "人" : st === 5 ? "★" : ""}</span>
+            <span class="stage-legend-label">${escapeHtml(meta.label)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    const levelCardsHtml = [1, 2, 3, 4]
+      .map((lv) => {
+        const info = LEVEL_INFO[lv];
+        const reached = scopeList.filter((k) => this.getStage(k.kanji) >= info.targetStage).length;
+        const pct = scopeList.length ? Math.round((reached / scopeList.length) * 100) : 0;
+        return `
+          <div class="level-launch-card ${info.colorCls}">
+            <div class="lv-card-head">
+              <span class="lv-pill">${info.icon} ${info.badge}</span>
+              <span class="lv-ratio">${reached} / ${scopeList.length} chữ (${pct}%)</span>
+            </div>
+            <h3 class="lv-title">${escapeHtml(info.title)}</h3>
+            <p class="lv-desc">${escapeHtml(info.desc)}</p>
+            <div class="lv-mini-bar"><div style="width:${pct}%"></div></div>
+            <button class="btn-primary lv-start-btn" data-start-level="${lv}">Bắt đầu ${info.badge} →</button>
+          </div>
+        `;
+      })
+      .join("");
+
+    const tilesHtml = filtered.length
+      ? filtered
+          .map((k) => {
+            const st = this.getStage(k.kanji);
+            const meta = STAGE_META[st];
+            const starred = this.starred.has(k.kanji);
+            return `
+              <button class="kanji-stage-tile ${meta.cls}" data-jump-study="${escapeHtml(k.kanji)}" title="${escapeHtml(
+              `${k.kanji} (${k.hanViet}) — ${meta.label}`
+            )}">
+                <span class="kst-group">${escapeHtml(k.group)}</span>
+                ${starred ? `<span class="kst-star">★</span>` : ""}
+                <span class="kst-char">${escapeHtml(k.kanji)}</span>
+                <span class="kst-hv">${escapeHtml(k.hanViet.split(" ")[0])}</span>
+              </button>
+            `;
+          })
+          .join("")
+      : `<div class="transcript-empty" style="grid-column:1/-1;">Không có chữ Kanji nào ở trạng thái này trong bài đang chọn. <button class="mini-pill-btn" data-stage-filter="all" style="margin-left:8px;">Xem tất cả trạng thái</button></div>`;
+
+    return `
+      <div class="roadmap-grid">
+        <!-- Left: Brain Memory Map Card (inspired by reference screenshot) -->
+        <section class="brain-card">
+          <div class="brain-hero">
+            <svg class="brain-svg" viewBox="0 0 360 250" aria-label="Bản đồ trí nhớ Kanji">
+              <defs>
+                <linearGradient id="gradGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fde047" />
+                  <stop offset="100%" stop-color="#d97706" />
+                </linearGradient>
+                <linearGradient id="gradRed" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#f87171" />
+                  <stop offset="100%" stop-color="#dc2626" />
+                </linearGradient>
+                <linearGradient id="gradGreen" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#4ade80" />
+                  <stop offset="100%" stop-color="#16a34a" />
+                </linearGradient>
+                <linearGradient id="gradBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#60a5fa" />
+                  <stop offset="100%" stop-color="#2563eb" />
+                </linearGradient>
+                <linearGradient id="gradPurple" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#a78bfa" />
+                  <stop offset="100%" stop-color="#7c3aed" />
+                </linearGradient>
+              </defs>
+              <!-- Head & Brain Silhouette -->
+              <path class="brain-head-outline" d="M84 236 C82 198, 62 182, 54 156 C44 126, 48 82, 76 52 C110 16, 178 10, 232 24 C284 38, 314 78, 308 130 C303 172, 272 198, 256 236 Z" />
+
+              <!-- Lobe -1: Bị sai (Red outline - Frontal left) -->
+              <g class="brain-lobe" data-stage-filter="-1">
+                <path d="M78 112 C74 84, 96 60, 128 58 C142 58, 146 78, 138 104 C132 122, 114 134, 92 134 C82 134, 80 124, 78 112 Z" fill="rgba(239,68,68,0.12)" stroke="#ef4444" stroke-width="3.2" />
+                <text x="108" y="102" class="brain-count">${countsAll[-1]}</text>
+              </g>
+
+              <!-- Lobe 1: Đã học, chờ thi C1 (Red filled - Lower frontal) -->
+              <g class="brain-lobe" data-stage-filter="1">
+                <path d="M96 142 C116 138, 144 136, 162 146 C174 152, 174 170, 152 174 C122 178, 92 170, 88 156 C86 148, 90 144, 96 142 Z" fill="url(#gradRed)" />
+                <text x="130" y="162" class="brain-count brain-count-light">${countsAll[1]}</text>
+              </g>
+
+              <!-- Lobe 2: Cấp 1 - Mặt chữ (Green - Top-mid) -->
+              <g class="brain-lobe" data-stage-filter="2">
+                <path d="M142 56 C158 34, 198 32, 214 52 C222 64, 212 96, 194 114 C176 128, 150 126, 144 106 C138 86, 136 66, 142 56 Z" fill="url(#gradGreen)" />
+                <text x="178" y="88" class="brain-count brain-count-light">${countsAll[2]}</text>
+              </g>
+
+              <!-- Lobe 3: Cấp 2 - Từ ghép (Blue - Center right) -->
+              <g class="brain-lobe" data-stage-filter="3">
+                <path d="M218 58 C246 44, 276 58, 280 86 C284 106, 266 124, 236 122 C214 120, 204 104, 208 82 C210 70, 214 62, 218 58 Z" fill="url(#gradBlue)" />
+                <text x="244" y="96" class="brain-count brain-count-light">${countsAll[3]}</text>
+              </g>
+
+              <!-- Lobe 4: Cấp 3 - Viết nét (Purple - Mid lower) -->
+              <g class="brain-lobe" data-stage-filter="4">
+                <path d="M162 132 C182 124, 216 126, 232 140 C244 150, 234 168, 208 170 C184 172, 166 164, 158 150 C154 142, 156 134, 162 132 Z" fill="url(#gradPurple)" />
+                <text x="196" y="156" class="brain-count brain-count-light">${countsAll[4]}</text>
+              </g>
+
+              <!-- Lobe 5: Cấp 4 - Thành thạo (Gold - Rear upper) -->
+              <g class="brain-lobe" data-stage-filter="5">
+                <path d="M242 132 C266 124, 292 128, 294 152 C296 172, 278 186, 254 182 C238 178, 232 162, 236 144 C238 136, 240 134, 242 132 Z" fill="url(#gradGold)" />
+                <text x="264" y="162" class="brain-count brain-count-light">${countsAll[5]}</text>
+              </g>
+
+              <!-- Lobe 0: Chưa học (Grey - Cerebellum bottom) -->
+              <g class="brain-lobe" data-stage-filter="0">
+                <path d="M180 182 C202 178, 238 180, 248 194 C256 206, 244 218, 216 218 C188 218, 170 208, 172 194 C174 186, 176 184, 180 182 Z" fill="#94a3b8" />
+                <text x="210" y="206" class="brain-count brain-count-light">${countsAll[0]}</text>
+              </g>
+
+              <text x="180" y="244" text-anchor="middle" class="brain-title-text">BẢN ĐỒ KANJI N5</text>
+            </svg>
+          </div>
+
+          <div class="stage-legend-grid">${legendHtml}</div>
+
+          <div class="brain-stats-footer">
+            <div class="brain-stat-box">
+              <span class="bs-label">Tổng thời gian học</span>
+              <strong id="kanji-study-time-val" class="bs-value">${formatStudyDuration(this.studySeconds)}</strong>
+            </div>
+            <div class="brain-stat-box">
+              <span class="bs-label">Đã đạt từ Cấp 1 trở lên</span>
+              <strong class="bs-value">${passedTotal} / ${KANJI_DATA.length} chữ</strong>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: 4-Level Launchpad -->
+        <section class="levels-column">
+          <div class="levels-quick-bar">
+            <button id="btn-quick-study-lesson" class="btn-secondary">📖 Học thẻ mới (${scopeCounts[0]} chưa học)</button>
+            ${
+              wrongTotal > 0
+                ? `<button id="btn-review-wrong" class="btn-danger-soft">⚠️ Ôn ngay ${wrongTotal} chữ bị sai</button>`
+                : ""
+            }
+          </div>
+          <div class="levels-grid">${levelCardsHtml}</div>
+        </section>
+      </div>
+
+      <!-- Color-Coded Matrix of Kanji in current Lesson / Filter -->
+      <section class="kanji-matrix-card">
+        <div class="kanji-matrix-head">
+          <div>
+            <strong>Bảng chữ Hán (${filtered.length} chữ)</strong>
+            ${
+              this.stageFilter !== "all"
+                ? `<span class="matrix-filter-tag">${escapeHtml(STAGE_META[this.stageFilter]?.label || "")} <button data-stage-filter="all">×</button></span>`
+                : ""
+            }
+          </div>
+          <span class="kanji-main-sub">Bấm vào bất kỳ chữ nào để xem chi tiết &amp; tập viết</span>
+        </div>
+        <div class="kanji-stage-matrix">${tilesHtml}</div>
+      </section>
+    `;
+  }
+
+  // ==================== PRACTICE ARENA (LEVELS 1, 2, 3, 4) ====================
+  renderPracticeMode() {
+    if (!this.session) {
+      // If user clicked the "Luyện thi Cấp" tab directly, launch Level 1 on current lesson
+      this.startLevelSession(1, false);
+      return "";
+    }
+
+    const s = this.session;
+    const info = LEVEL_INFO[s.level];
+
+    if (s.finished) {
+      const pct = s.questions.length ? Math.round((s.correctCount / s.questions.length) * 100) : 0;
+      const promotedHtml = s.promoted.length
+        ? `<div class="session-badge-row">
+             <span class="session-row-label">🎉 Thăng cấp lên ${info.badge}:</span>
+             <div class="quiz-missed-chips">${s.promoted
+               .map((ch) => `<span class="phrase-chip st-badge-up">${escapeHtml(ch)}</span>`)
+               .join("")}</div>
+           </div>`
+        : "";
+      const demotedHtml = s.demoted.length
+        ? `<div class="session-badge-row">
+             <span class="session-row-label">⚠️ Rơi về mục cần ôn lại:</span>
+             <div class="quiz-missed-chips">${s.demoted
+               .map(
+                 (ch) =>
+                   `<button class="phrase-chip st-badge-down" data-jump-study="${escapeHtml(ch)}">${escapeHtml(
+                     ch
+                   )}</button>`
+               )
+               .join("")}</div>
+           </div>`
+        : "";
+
+      return `
+        <div class="practice-container">
+          <div class="quiz-card quiz-summary">
+            <span class="lv-pill">${info.icon} Hoàn thành ${info.badge}: ${escapeHtml(info.title)}</span>
+            <div class="quiz-score-big">${s.correctCount} / ${s.questions.length} (${pct}%)</div>
+            ${promotedHtml}
+            ${demotedHtml}
+            <div class="fc-actions">
+              <button id="btn-back-roadmap" class="btn-ghost">← Về Bản đồ Cấp độ</button>
+              <button id="btn-retry-level" class="btn-secondary">Luyện thêm ${info.badge}</button>
+              ${
+                s.level < 4
+                  ? `<button id="btn-next-level-up" class="btn-primary">Lên luôn Cấp độ ${s.level + 1} →</button>`
+                  : ""
+              }
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const q = s.questions[s.idx];
+    const progressPct = Math.round((s.idx / s.questions.length) * 100);
+    const curStageMeta = STAGE_META[this.getStage(q.item.kanji)];
+
+    let stageBody = "";
+    if (q.kind === "mcq") {
+      stageBody = `
+        <div class="quiz-prompt-big ${q.promptIsText ? "is-text" : ""}">${escapeHtml(q.promptBig)}</div>
+        <div class="quiz-prompt-sub">${escapeHtml(q.promptSub)}</div>
+        ${
+          q.speakWord
+            ? `<button class="mini-pill-btn kanji-speak-btn" data-speak="${escapeHtml(q.speakWord)}">🔊 Nghe phát âm</button>`
+            : ""
+        }
+        <div class="quiz-options">
+          ${q.options
+            .map(
+              (opt, i) => `
+            <button class="quiz-opt-btn ${opt.isKanji ? "is-kanji" : ""} ${opt.isWord ? "is-word" : ""}" data-sess-opt="${i}" ${
+                s.answered ? "disabled" : ""
+              }>
+              <span class="quiz-opt-main">${escapeHtml(opt.label)}</span>
+              ${opt.sub ? `<span class="quiz-opt-sub">${escapeHtml(opt.sub)}</span>` : ""}
+            </button>
+          `
+            )
+            .join("")}
+        </div>
+      `;
+    } else if (q.kind === "write") {
+      const mainMeaning = q.item.examples
+        .slice(0, 3)
+        .map((e) => `${e.word} (${e.meaning})`)
+        .join(" · ");
+      stageBody = `
+        <div class="lv3-prompt-head">
+          <div class="kanji-hv-ribbon">${escapeHtml(q.item.hanViet)}</div>
+          <div class="lv3-readings">訓: ${escapeHtml(q.item.kun)} · 音: ${escapeHtml(q.item.on)}</div>
+          <div class="lv3-meaning">${escapeHtml(mainMeaning)}</div>
+        </div>
+
+        <div class="lv3-board-wrap">
+          <div class="kanji-square-box lv3-canvas-box">
+            <div class="kanji-crosshair"></div>
+            <div id="lv3-grader-mount" class="lv3-grader-mount"></div>
+          </div>
+          <div id="lv3-status-line" class="lv3-status-line">${escapeHtml(s.lv3StrokeText || "Hãy viết từng nét theo đúng thứ tự")}</div>
+          <div class="kanji-canvas-tools">
+            <button id="btn-lv3-guide" class="mini-pill-btn">${
+              s.lv3GuideVisible ? "👁️ Ẩn nét mờ (Tự nhớ)" : "👁️ Hiện nét mờ"
+            }</button>
+            <button id="btn-lv3-hint" class="mini-pill-btn">💡 Gợi ý nét tiếp</button>
+            <button id="btn-lv3-reset" class="mini-pill-btn">↺ Viết lại</button>
+            <button id="btn-lv3-skip" class="mini-pill-btn">Chưa nhớ chữ này</button>
+          </div>
+        </div>
+      `;
+    } else if (q.kind === "boss") {
+      stageBody = `
+        <div class="lv4-head-tools">
+          <button class="mini-pill-btn kanji-speak-btn" data-speak="${escapeHtml(q.speakWord)}">🔊 Nghe từ vựng</button>
+          <button id="btn-lv4-toggle-mode" class="mini-pill-btn">${
+            s.lv4InputMode === "type" ? "Chuyển sang chọn trắc nghiệm" : "Chuyển sang gõ Hiragana"
+          }</button>
+        </div>
+        <div class="quiz-prompt-big">${escapeHtml(q.ex.word)}</div>
+        <div class="quiz-prompt-sub">Nghĩa: <strong>${escapeHtml(q.ex.meaning)}</strong> · Hán Việt: ${escapeHtml(
+        q.item.hanViet
+      )}</div>
+
+        ${
+          s.lv4InputMode === "type"
+            ? `<div class="lv4-input-row">
+                 <input id="lv4-kana-input" type="text" class="dictation-input" placeholder="Gõ cách đọc Hiragana (vd: ${
+                   q.ex.reading.slice(0, 1)
+                 }...) rồi nhấn Enter" autocomplete="off" ${s.answered ? "disabled" : ""} />
+                 <button id="btn-lv4-submit" class="btn-primary-sm" ${s.answered ? "disabled" : ""}>Kiểm tra</button>
+               </div>`
+            : `<div class="quiz-options">
+                 ${q.options
+                   .map(
+                     (opt, i) => `
+                   <button class="quiz-opt-btn" data-sess-opt="${i}" ${s.answered ? "disabled" : ""}>
+                     <span class="quiz-opt-main">${escapeHtml(opt.label)}</span>
+                     <span class="quiz-opt-sub">${escapeHtml(opt.sub)}</span>
+                   </button>
+                 `
+                   )
+                   .join("")}
+               </div>`
+        }
+      `;
+    }
+
+    return `
+      <div class="practice-container">
+        <div class="practice-topbar">
+          <button id="btn-back-roadmap" class="back-link">← Bản đồ Cấp độ</button>
+          <span class="lv-pill">${info.icon} ${escapeHtml(q.tag)}</span>
+          <span class="dictation-stats">Câu ${s.idx + 1}/${s.questions.length} · Điểm: ${s.correctCount}${
+      s.streak >= 2 ? ` · 🔥 ${s.streak}` : ""
+    }</span>
+        </div>
+
+        <div class="kanji-progress-bar"><div class="kanji-progress-fill" style="width:${progressPct}%"></div></div>
+
+        <div class="quiz-card">
+          <div class="practice-card-meta">
+            <span class="stage-inline-pill ${curStageMeta.cls}">${escapeHtml(curStageMeta.short)}</span>
+            <span class="kanji-lesson-badge">Bài ${q.item.lesson} · ${escapeHtml(q.item.group)}</span>
+          </div>
+
+          ${stageBody}
+
+          <div id="sess-next-wrap" class="quiz-next-wrap ${s.answered ? "" : "hidden"}">
+            <span id="sess-result-msg" class="${s.lastCorrect ? "msg-ok" : "msg-err"}">${escapeHtml(s.lastMessage)}</span>
+            <button id="btn-sess-next" class="btn-primary">${
+              s.idx >= s.questions.length - 1 ? "Xem kết quả →" : "Câu tiếp theo →"
+            }</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  async hydrateLevel3Grader(q) {
+    const mount = this.root.querySelector("#lv3-grader-mount");
+    const statusEl = this.root.querySelector("#lv3-status-line");
+    if (!mount || !this.session) return;
+    const s = this.session;
+
+    this.activeGrader = await mountGuidedStrokeWriter(mount, q.item.kanji, {
+      showGuide: s.lv3GuideVisible,
+      onProgress: (done, total) => {
+        if (statusEl) {
+          statusEl.className = "lv3-status-line";
+          statusEl.textContent =
+            done >= total
+              ? `🎉 Hoàn thành đủ ${total}/${total} nét!`
+              : `Nét ${done + 1} / ${total} — Viết theo đúng thứ tự nét`;
+        }
+      },
+      onMistake: (reason, strokeNo, mistakes) => {
+        s.lv3Mistakes = mistakes;
+        if (statusEl) {
+          statusEl.className = "lv3-status-line err";
+          statusEl.textContent = `❌ Nét ${strokeNo}: ${reason}`;
+        }
+      },
+      onComplete: ({ mistakes, totalStrokes }) => {
+        const passed = mistakes <= Math.max(3, Math.ceil(totalStrokes * 0.6));
+        speakJa(q.item.examples[0]?.word || q.item.kanji);
+        const msg = passed
+          ? `✅ Tuyệt vời! Viết chuẩn ${totalStrokes}/${totalStrokes} nét (${mistakes} lỗi nhỏ) → Lên Cấp 3!`
+          : `⚠️ Đã hoàn thành nhưng sai ${mistakes} lần — chữ này sẽ được đưa vào mục ôn lại!`;
+        this.recordSessionVerdict(q.item.kanji, passed, msg);
+        const wrap = this.root.querySelector("#sess-next-wrap");
+        const msgEl = this.root.querySelector("#sess-result-msg");
+        if (msgEl) {
+          msgEl.textContent = msg;
+          msgEl.className = passed ? "msg-ok" : "msg-err";
+        }
+        wrap?.classList.remove("hidden");
+      },
+    });
+  }
+
+  // ==================== STUDY CARD MODE ====================
   renderStudyMode(filtered) {
     if (!filtered.length) {
       return `<div class="transcript-empty">Không có chữ Kanji nào khớp bộ lọc hiện tại.</div>`;
     }
     const item = this.getSelectedItem(filtered);
     const curIdx = filtered.findIndex((k) => k.kanji === item.kanji);
-    const isMastered = this.mastered.has(item.kanji);
+    const curStage = this.getStage(item.kanji);
+    const stageMeta = STAGE_META[curStage];
     const isStarred = this.starred.has(item.kanji);
 
     const gridHtml = filtered
       .map((k) => {
         const active = k.kanji === item.kanji;
-        const m = this.mastered.has(k.kanji);
-        const s = this.starred.has(k.kanji);
+        const st = this.getStage(k.kanji);
+        const sm = STAGE_META[st];
+        const star = this.starred.has(k.kanji);
         return `
-          <button class="kanji-tile ${active ? "active" : ""} ${m ? "mastered" : ""}" data-select-kanji="${escapeHtml(
-          k.kanji
-        )}">
+          <button class="kanji-tile ${sm.cls} ${active ? "active" : ""}" data-select-kanji="${escapeHtml(k.kanji)}">
             <span class="kanji-tile-group">${escapeHtml(k.group)}</span>
-            ${s ? `<span class="kanji-tile-star">★</span>` : ""}
+            ${star ? `<span class="kanji-tile-star">★</span>` : ""}
             <span class="kanji-tile-char">${escapeHtml(k.kanji)}</span>
             <span class="kanji-tile-hv">${escapeHtml(k.hanViet.split(" ")[0])}</span>
-            ${m ? `<span class="kanji-tile-check">✓</span>` : ""}
+            <span class="kanji-tile-dot ${sm.cls}"></span>
           </button>
         `;
       })
@@ -501,19 +1192,19 @@ export class KanjiStudio {
               <div class="kanji-hv-lockup">
                 <span class="kanji-hv-ribbon">${escapeHtml(item.hanViet)}</span>
                 <span class="kanji-lesson-badge">Bài ${item.lesson} · ${escapeHtml(item.group)}</span>
+                <span class="stage-inline-pill ${stageMeta.cls}">${escapeHtml(stageMeta.short)}</span>
               </div>
               <div class="kanji-detail-actions">
-                <button id="btn-k-star" class="control-pill ${isStarred ? "active" : ""}" title="Đánh dấu chữ cần ôn">
+                <button id="btn-k-star" class="control-pill ${isStarred ? "active" : ""}">
                   ${isStarred ? "★ Đã lưu sao" : "☆ Đánh dấu"}
                 </button>
-                <button id="btn-k-master" class="control-pill ${isMastered ? "active-green" : ""}" title="Đánh dấu đã thuộc">
-                  ${isMastered ? "✓ Đã thuộc" : "○ Chưa thuộc"}
+                <button id="btn-k-mark-studied" class="control-pill ${curStage >= 1 ? "active-green" : ""}">
+                  ${curStage === 0 || curStage === -1 ? "✓ Đã xem (Chờ thi C1)" : `↑ ${stageMeta.short}`}
                 </button>
               </div>
             </div>
 
             <div class="kanji-detail-body">
-              <!-- Left: Stroke Order & Writing Practice -->
               <div class="kanji-left-box">
                 <div class="kanji-canvas-tabs">
                   <button class="k-subtab ${this.canvasMode === "stroke" ? "active" : ""}" data-canvas-mode="stroke">▶ Thứ tự nét</button>
@@ -522,11 +1213,9 @@ export class KanjiStudio {
 
                 <div class="kanji-square-box">
                   <div class="kanji-crosshair"></div>
-                  <!-- Stroke Order View -->
                   <div id="kanji-svg-holder" class="kanji-svg-holder ${this.canvasMode === "stroke" ? "" : "hidden"}">
                     <span class="kanji-fallback-glyph">${escapeHtml(item.kanji)}</span>
                   </div>
-                  <!-- Interactive Draw Canvas -->
                   <div class="kanji-draw-holder ${this.canvasMode === "draw" ? "" : "hidden"}">
                     <span id="kanji-draw-ghost" class="kanji-draw-ghost ${this.showGhostTrace ? "" : "hidden"}">${escapeHtml(
                       item.kanji
@@ -562,17 +1251,15 @@ export class KanjiStudio {
                 </div>
               </div>
 
-              <!-- Right: Vocabulary Examples -->
               <div class="kanji-right-box">
                 <div class="kanji-ex-header">Từ vựng ghép &amp; Cách đọc</div>
                 <div class="kanji-ex-list">${examplesHtml}</div>
               </div>
             </div>
 
-            <!-- Multi-box Practice Strip (like DungMori workbook row) -->
             <div class="kanji-practice-strip-wrap">
               <div class="kanji-strip-head">
-                <span>✍️ Ô luyện viết nối tiếp (dùng Apple Pencil / ngón tay / chuột)</span>
+                <span>✍️ Ô luyện viết nối tiếp (Apple Pencil / ngón tay / chuột)</span>
                 <button id="btn-k-clear-strip" class="mini-pill-btn">Xóa dòng</button>
               </div>
               <div class="kanji-practice-strip">${practiceCells}</div>
@@ -580,6 +1267,7 @@ export class KanjiStudio {
 
             <div class="kanji-nav-footer">
               <button id="btn-k-prev" class="btn-secondary" ${curIdx <= 0 ? "disabled" : ""}>← Chữ trước</button>
+              <button id="btn-k-test-now" class="btn-secondary" data-start-level="1">🚀 Kiểm tra Cấp 1 bài này</button>
               <button id="btn-k-next" class="btn-primary" ${curIdx >= filtered.length - 1 ? "disabled" : ""}>Chữ tiếp theo →</button>
             </div>
           </div>
@@ -589,7 +1277,6 @@ export class KanjiStudio {
   }
 
   hydrateStudyInteractive(item) {
-    // 1) Load & animate KanjiVG SVG stroke order
     if (this.canvasMode === "stroke") {
       const holder = this.root.querySelector("#kanji-svg-holder");
       fetchKanjiVgSvg(item.kanji).then((svgText) => {
@@ -605,14 +1292,12 @@ export class KanjiStudio {
       });
     }
 
-    // 2) Main draw canvas
     const mainCanvas = this.root.querySelector("#kanji-main-canvas");
     if (mainCanvas) {
       this.mainStrokes = { list: [] };
       this.mainCanvasCtrl = attachDrawingCanvas(mainCanvas, this.mainStrokes);
     }
 
-    // 3) 6-box practice strip canvases
     this.stripControllers = [];
     this.root.querySelectorAll(".practice-strip-canvas").forEach((cv) => {
       const ref = { list: [] };
@@ -652,21 +1337,22 @@ export class KanjiStudio {
       if (nums[idx]) nums[idx].style.opacity = "1";
       idx++;
     };
-
     drawStep();
     this.animTimer = setInterval(drawStep, 460);
   }
 
+  // ==================== FLASHCARD MODE ====================
   renderFlashcardMode(filtered) {
-    if (!filtered.length) {
+    const pool = filtered.length ? filtered : this.getScopeList();
+    if (!pool.length) {
       return `<div class="transcript-empty">Chưa có chữ Kanji nào trong mục này để ôn Flashcard.</div>`;
     }
-    if (!this.fcDeck.length || !filtered.some((k) => k.kanji === this.fcDeck[0]?.kanji)) {
+    if (!this.fcDeck.length || !pool.some((k) => k.kanji === this.fcDeck[0]?.kanji)) {
       this.buildFlashcardDeck(false);
     }
     const card = this.fcDeck[this.fcIdx] || this.fcDeck[0];
+    const stageMeta = STAGE_META[this.getStage(card.kanji)];
     const isStarred = this.starred.has(card.kanji);
-    const isMastered = this.mastered.has(card.kanji);
 
     const exHtml = card.examples
       .slice(0, 5)
@@ -683,9 +1369,10 @@ export class KanjiStudio {
     return `
       <div class="fc-container">
         <div class="fc-topbar">
-          <span class="dictation-stats">Thẻ ${this.fcIdx + 1} / ${this.fcDeck.length} · Bài ${card.lesson} (${escapeHtml(
-      card.group
-    )})</span>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="dictation-stats">Thẻ ${this.fcIdx + 1} / ${this.fcDeck.length} · Bài ${card.lesson}</span>
+            <span class="stage-inline-pill ${stageMeta.cls}">${escapeHtml(stageMeta.short)}</span>
+          </div>
           <div class="topbar-actions">
             <button id="btn-fc-hint" class="mini-pill-btn">${this.fcShowHint ? "Ẩn gợi ý Hán Việt" : "Hiện gợi ý Hán Việt"}</button>
             <button id="btn-fc-shuffle" class="mini-pill-btn">🔀 Trộn thẻ</button>
@@ -715,104 +1402,24 @@ export class KanjiStudio {
         </div>
 
         <div class="fc-actions">
-          <button id="btn-fc-again" class="btn-secondary">😓 Chưa nhớ (ôn lại)</button>
+          <button id="btn-fc-again" class="btn-secondary">😓 Chưa nhớ (Cần ôn)</button>
           <button id="btn-fc-star" class="control-pill ${isStarred ? "active" : ""}">${
       isStarred ? "★ Đã lưu sao" : "☆ Đánh dấu"
     }</button>
-          <button id="btn-fc-good" class="btn-primary">${isMastered ? "✓ Đã thuộc · Tiếp →" : "✅ Đã thuộc!"}</button>
+          <button id="btn-fc-good" class="btn-primary">✅ Đã nhớ · Chờ thi Cấp 1 →</button>
         </div>
       </div>
     `;
   }
 
-  renderQuizMode(filtered) {
-    if (filtered.length < 2) {
-      return `<div class="transcript-empty">Cần ít nhất 2 chữ Kanji trong bộ lọc để làm bài trắc nghiệm. Hãy chọn 1 bài học hoặc 'Tất cả'.</div>`;
-    }
-    if (!this.quizItems.length) {
-      this.startQuiz();
-    }
-
-    if (this.quizFinished) {
-      const pct = Math.round((this.quizScore / this.quizItems.length) * 100);
-      const missedHtml = this.quizMissed.length
-        ? `<div class="quiz-missed-list">
-             <p>Các chữ cần ôn lại:</p>
-             <div class="quiz-missed-chips">
-               ${this.quizMissed
-                 .map((m) => `<button class="phrase-chip quiz-jump-btn" data-jump-kanji="${escapeHtml(m)}">${escapeHtml(m)}</button>`)
-                 .join("")}
-             </div>
-           </div>`
-        : `<p class="quiz-perfect-msg">🎉 Xuất sắc! Bạn trả lời đúng 100%!</p>`;
-
-      return `
-        <div class="quiz-container">
-          <div class="quiz-card quiz-summary">
-            <div class="quiz-score-big">${this.quizScore} / ${this.quizItems.length} (${pct}%)</div>
-            ${missedHtml}
-            <div class="fc-actions">
-              ${
-                this.quizMissed.length
-                  ? `<button id="btn-quiz-star-missed" class="btn-secondary">⭐ Đánh dấu tất cả chữ sai</button>`
-                  : ""
-              }
-              <button id="btn-quiz-restart" class="btn-primary">Làm đề mới</button>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
-    const q = this.quizItems[this.quizIdx];
-    return `
-      <div class="quiz-container">
-        <div class="quiz-topbar">
-          <div class="kanji-canvas-tabs">
-            <button class="k-subtab ${this.quizType === "hanviet" ? "active" : ""}" data-qtype="hanviet">Kanji → Nghĩa</button>
-            <button class="k-subtab ${this.quizType === "reading" ? "active" : ""}" data-qtype="reading">Từ vựng → Cách đọc</button>
-            <button class="k-subtab ${this.quizType === "kanji" ? "active" : ""}" data-qtype="kanji">Nghĩa → Chọn Kanji</button>
-          </div>
-          <span class="dictation-stats">Câu ${this.quizIdx + 1}/${this.quizItems.length} · Điểm: ${this.quizScore}${
-      this.quizStreak >= 2 ? ` · 🔥 ${this.quizStreak}` : ""
-    }</span>
-        </div>
-
-        <div class="quiz-card">
-          <div class="quiz-prompt-big ${this.quizType === "kanji" ? "is-text" : ""}">${escapeHtml(q.promptBig)}</div>
-          <div class="quiz-prompt-sub">${escapeHtml(q.promptSub)}</div>
-
-          <div class="quiz-options">
-            ${q.options
-              .map(
-                (opt, i) => `
-              <button class="quiz-opt-btn ${opt.isKanji ? "is-kanji" : ""}" data-opt-idx="${i}">
-                <span class="quiz-opt-main">${escapeHtml(opt.label)}</span>
-                ${opt.sub ? `<span class="quiz-opt-sub">${escapeHtml(opt.sub)}</span>` : ""}
-              </button>
-            `
-              )
-              .join("")}
-          </div>
-
-          <div id="quiz-next-wrap" class="quiz-next-wrap hidden">
-            <span id="quiz-result-msg"></span>
-            <button id="btn-quiz-next" class="btn-primary">Câu tiếp theo →</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
+  // ==================== EVENT BINDINGS ====================
   bindRootEvents(filtered) {
-    // Search input (keep focus & cursor position)
     const searchInput = this.root.querySelector("#kanji-search-input");
     if (searchInput) {
       searchInput.addEventListener("input", (e) => {
         const pos = e.target.selectionStart;
         this.searchQuery = e.target.value;
         this.fcDeck = [];
-        this.quizItems = [];
         this.render();
         const nextInp = this.root.querySelector("#kanji-search-input");
         if (nextInp) {
@@ -822,29 +1429,69 @@ export class KanjiStudio {
       });
     }
 
-    // Lesson pills
     this.root.querySelectorAll("[data-k-lesson]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const raw = btn.dataset.kLesson;
         this.lessonFilter = /^\d+$/.test(raw) ? Number(raw) : raw;
         this.searchQuery = "";
         this.fcDeck = [];
-        this.quizItems = [];
+        if (this.subMode === "practice") this.session = null;
         this.render();
       });
     });
 
-    // Submodes
     this.root.querySelectorAll("[data-k-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.subMode = btn.dataset.kMode;
         if (this.subMode === "flashcard") this.buildFlashcardDeck(false);
-        if (this.subMode === "quiz") this.startQuiz();
         this.render();
       });
     });
 
-    // Speak buttons anywhere
+    // Stage filter click (Brain lobes & legend cards)
+    this.root.querySelectorAll("[data-stage-filter]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const raw = el.dataset.stageFilter;
+        if (raw === "all" || String(this.stageFilter) === String(raw)) {
+          this.stageFilter = "all";
+        } else {
+          this.stageFilter = Number(raw);
+        }
+        this.render();
+      });
+    });
+
+    // Start Level 1..4 buttons
+    this.root.querySelectorAll("[data-start-level]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.startLevelSession(Number(btn.dataset.startLevel), false);
+      });
+    });
+
+    this.root.querySelector("#btn-quick-study-lesson")?.addEventListener("click", () => {
+      const scope = this.getScopeList();
+      const firstUnseen = scope.find((k) => this.getStage(k.kanji) <= 0) || scope[0];
+      if (firstUnseen) this.selectedKanji = firstUnseen.kanji;
+      this.stageFilter = "all";
+      this.subMode = "study";
+      this.render();
+    });
+
+    this.root.querySelector("#btn-review-wrong")?.addEventListener("click", () => {
+      this.startLevelSession(1, true);
+    });
+
+    // Jump straight from matrix / summary into Study Card
+    this.root.querySelectorAll("[data-jump-study]").forEach((el) => {
+      el.addEventListener("click", () => {
+        this.selectedKanji = el.dataset.jumpStudy;
+        this.stageFilter = "all";
+        this.subMode = "study";
+        this.render();
+      });
+    });
+
+    // Speak audio buttons
     this.root.querySelectorAll(".kanji-speak-btn").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -852,7 +1499,7 @@ export class KanjiStudio {
       });
     });
 
-    // Study mode events
+    // Study mode bindings
     this.root.querySelectorAll("[data-select-kanji]").forEach((tile) => {
       tile.addEventListener("click", () => {
         this.selectedKanji = tile.dataset.selectKanji;
@@ -868,11 +1515,20 @@ export class KanjiStudio {
     });
 
     this.root.querySelector("#btn-k-star")?.addEventListener("click", () => this.toggleStarred(this.selectedKanji));
-    this.root.querySelector("#btn-k-master")?.addEventListener("click", () => this.toggleMastered(this.selectedKanji));
+    this.root.querySelector("#btn-k-mark-studied")?.addEventListener("click", () => {
+      const cur = this.getStage(this.selectedKanji);
+      if (cur <= 0) {
+        this.setStage(this.selectedKanji, 1);
+        this.showToast(`Đã đánh dấu xem chữ ${this.selectedKanji} → Sẵn sàng thi Cấp 1!`, 1500);
+      } else {
+        this.setStage(this.selectedKanji, 0);
+        this.showToast(`Đã đặt lại trạng thái chữ ${this.selectedKanji} về Chưa học`, 1400);
+      }
+      this.render();
+    });
 
     this.root.querySelector("#btn-k-animate")?.addEventListener("click", () => {
-      const svg = this.root.querySelector(".kanjivg-svg");
-      this.animateKanjiSvg(svg);
+      this.animateKanjiSvg(this.root.querySelector(".kanjivg-svg"));
     });
 
     this.root.querySelector("#btn-k-ghost")?.addEventListener("click", () => {
@@ -908,6 +1564,10 @@ export class KanjiStudio {
     });
 
     this.root.querySelector("#btn-k-next")?.addEventListener("click", () => {
+      // Auto-mark current unseen kanji as 'learning' (Stage 1) when stepping forward!
+      if (this.getStage(this.selectedKanji) === 0) {
+        this.setStage(this.selectedKanji, 1);
+      }
       const i = filtered.findIndex((k) => k.kanji === this.selectedKanji);
       if (i >= 0 && i < filtered.length - 1) {
         this.selectedKanji = filtered[i + 1].kanji;
@@ -915,7 +1575,126 @@ export class KanjiStudio {
       }
     });
 
-    // Flashcard events
+    // Practice Session bindings (Levels 1, 2, 3, 4)
+    this.root.querySelector("#btn-back-roadmap")?.addEventListener("click", () => {
+      this.subMode = "roadmap";
+      this.render();
+    });
+    this.root.querySelector("#btn-retry-level")?.addEventListener("click", () => {
+      if (this.session) this.startLevelSession(this.session.level, this.session.onlyWrong);
+    });
+    this.root.querySelector("#btn-next-level-up")?.addEventListener("click", () => {
+      if (this.session && this.session.level < 4) {
+        this.startLevelSession(this.session.level + 1, false);
+      }
+    });
+
+    this.root.querySelectorAll("[data-sess-opt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const s = this.session;
+        if (!s || s.answered) return;
+        const idx = Number(btn.dataset.sessOpt);
+        const q = s.questions[s.idx];
+        const chosen = q.options[idx];
+        const info = LEVEL_INFO[s.level];
+
+        if (q.speakWord) speakJa(q.speakWord);
+        this.root.querySelectorAll("[data-sess-opt]").forEach((b) => {
+          const i = Number(b.dataset.sessOpt);
+          if (q.options[i].correct) b.classList.add("correct");
+          else if (i === idx) b.classList.add("wrong");
+          b.disabled = true;
+        });
+
+        const msg = chosen.correct
+          ? `✅ Chính xác! ${q.item.kanji} đạt ${info.badge}`
+          : `❌ Đáp án đúng: ${q.answerDisplay}`;
+        this.recordSessionVerdict(q.item.kanji, chosen.correct, msg);
+
+        const wrap = this.root.querySelector("#sess-next-wrap");
+        const msgEl = this.root.querySelector("#sess-result-msg");
+        if (msgEl) {
+          msgEl.textContent = msg;
+          msgEl.className = chosen.correct ? "msg-ok" : "msg-err";
+        }
+        wrap?.classList.remove("hidden");
+      });
+    });
+
+    // Level 3 writing buttons
+    this.root.querySelector("#btn-lv3-guide")?.addEventListener("click", () => {
+      if (!this.session) return;
+      this.session.lv3GuideVisible = !this.session.lv3GuideVisible;
+      this.activeGrader?.setGuideVisible?.(this.session.lv3GuideVisible);
+      const b = this.root.querySelector("#btn-lv3-guide");
+      if (b) b.textContent = this.session.lv3GuideVisible ? "👁️ Ẩn nét mờ (Tự nhớ)" : "👁️ Hiện nét mờ";
+    });
+    this.root.querySelector("#btn-lv3-hint")?.addEventListener("click", () => {
+      this.activeGrader?.hintNextStroke?.();
+    });
+    this.root.querySelector("#btn-lv3-reset")?.addEventListener("click", () => {
+      if (this.session) this.session.lv3Mistakes = 0;
+      this.activeGrader?.reset?.();
+    });
+    this.root.querySelector("#btn-lv3-skip")?.addEventListener("click", () => {
+      const s = this.session;
+      if (!s || s.answered) return;
+      const q = s.questions[s.idx];
+      this.activeGrader?.setGuideVisible?.(true);
+      const msg = `⚠️ Đã đưa ${q.item.kanji} (${q.item.hanViet}) vào mục ôn lại!`;
+      this.recordSessionVerdict(q.item.kanji, false, msg);
+      const msgEl = this.root.querySelector("#sess-result-msg");
+      if (msgEl) {
+        msgEl.textContent = msg;
+        msgEl.className = "msg-err";
+      }
+      this.root.querySelector("#sess-next-wrap")?.classList.remove("hidden");
+    });
+
+    // Level 4 Boss Kana typing
+    this.root.querySelector("#btn-lv4-toggle-mode")?.addEventListener("click", () => {
+      if (!this.session) return;
+      this.session.lv4InputMode = this.session.lv4InputMode === "type" ? "choice" : "type";
+      this.render();
+    });
+    const submitLv4 = () => {
+      const s = this.session;
+      if (!s || s.answered) return;
+      const q = s.questions[s.idx];
+      const inp = this.root.querySelector("#lv4-kana-input");
+      const typed = normalizeKana(inp?.value || "");
+      if (!typed) return;
+      const ok = q.acceptedReadings.includes(typed) || typed === normalizeKana(q.ex.word);
+      speakJa(q.speakWord);
+      const msg = ok
+        ? `🏆 Chính xác tuyệt đối! ${q.item.kanji} đạt Cấp 4 — Thành thạo Vàng óng!`
+        : `❌ Bạn gõ "${inp.value}" · Đáp án chuẩn: ${q.answerDisplay}`;
+      this.recordSessionVerdict(q.item.kanji, ok, msg);
+      this.render();
+    };
+    this.root.querySelector("#btn-lv4-submit")?.addEventListener("click", submitLv4);
+    this.root.querySelector("#lv4-kana-input")?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitLv4();
+      }
+    });
+
+    this.root.querySelector("#btn-sess-next")?.addEventListener("click", () => {
+      const s = this.session;
+      if (!s) return;
+      if (s.idx < s.questions.length - 1) {
+        s.idx++;
+        s.answered = false;
+        s.lastMessage = "";
+        s.lv3Mistakes = 0;
+      } else {
+        s.finished = true;
+      }
+      this.render();
+    });
+
+    // Flashcard bindings
     this.root.querySelector("#fc-card")?.addEventListener("click", (e) => {
       if (e.target.closest(".kanji-speak-btn")) return;
       this.fcFlipped = !this.fcFlipped;
@@ -936,8 +1715,9 @@ export class KanjiStudio {
     });
     this.root.querySelector("#btn-fc-again")?.addEventListener("click", () => {
       const card = this.fcDeck[this.fcIdx];
-      if (card && this.fcDeck.length > 1) {
-        this.fcDeck.push(card);
+      if (card) {
+        this.setStage(card.kanji, -1);
+        if (this.fcDeck.length > 1) this.fcDeck.push(card);
       }
       this.fcIdx = Math.min(this.fcDeck.length - 1, this.fcIdx + 1);
       this.fcFlipped = false;
@@ -945,87 +1725,15 @@ export class KanjiStudio {
     });
     this.root.querySelector("#btn-fc-good")?.addEventListener("click", () => {
       const card = this.fcDeck[this.fcIdx];
-      if (card) {
-        this.mastered.add(card.kanji);
-        saveSet(LS_MASTERED, this.mastered);
-      }
+      if (card) this.promoteStage(card.kanji, 1);
       if (this.fcIdx < this.fcDeck.length - 1) {
         this.fcIdx++;
       } else {
         this.fcIdx = 0;
-        this.showToast("🎉 Đã ôn hết bộ thẻ!", 1800);
+        this.showToast("🎉 Đã ôn hết bộ thẻ — thử ngay Cấp 1 nhé!", 2000);
       }
       this.fcFlipped = false;
       this.render();
-    });
-
-    // Quiz events
-    this.root.querySelectorAll("[data-qtype]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        this.quizType = btn.dataset.qtype;
-        this.startQuiz();
-        this.render();
-      });
-    });
-
-    this.root.querySelectorAll("[data-opt-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (this.quizAnswered) return;
-        this.quizAnswered = true;
-        const idx = Number(btn.dataset.optIdx);
-        const q = this.quizItems[this.quizIdx];
-        const chosen = q.options[idx];
-
-        this.root.querySelectorAll("[data-opt-idx]").forEach((b) => {
-          const i = Number(b.dataset.optIdx);
-          if (q.options[i].correct) b.classList.add("correct");
-          else if (i === idx) b.classList.add("wrong");
-          b.disabled = true;
-        });
-
-        const msgEl = this.root.querySelector("#quiz-result-msg");
-        if (chosen.correct) {
-          this.quizScore++;
-          this.quizStreak++;
-          if (msgEl) msgEl.textContent = "✅ Chính xác!";
-        } else {
-          this.quizStreak = 0;
-          if (!this.quizMissed.includes(q.kanji)) this.quizMissed.push(q.kanji);
-          if (msgEl) msgEl.textContent = `❌ Đáp án đúng: ${q.answerLabel}`;
-        }
-        this.root.querySelector("#quiz-next-wrap")?.classList.remove("hidden");
-      });
-    });
-
-    this.root.querySelector("#btn-quiz-next")?.addEventListener("click", () => {
-      if (this.quizIdx < this.quizItems.length - 1) {
-        this.quizIdx++;
-        this.quizAnswered = false;
-      } else {
-        this.quizFinished = true;
-      }
-      this.render();
-    });
-
-    this.root.querySelector("#btn-quiz-restart")?.addEventListener("click", () => {
-      this.startQuiz();
-      this.render();
-    });
-
-    this.root.querySelector("#btn-quiz-star-missed")?.addEventListener("click", () => {
-      this.quizMissed.forEach((k) => this.starred.add(k));
-      saveSet(LS_STARRED, this.starred);
-      this.showToast(`⭐ Đã lưu ${this.quizMissed.length} chữ cần ôn!`, 1600);
-      this.render();
-    });
-
-    this.root.querySelectorAll("[data-jump-kanji]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        this.selectedKanji = btn.dataset.jumpKanji;
-        this.subMode = "study";
-        this.lessonFilter = "all";
-        this.render();
-      });
     });
   }
 }

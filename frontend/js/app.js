@@ -1,7 +1,7 @@
-import { YouTubePlayerController } from "./youtubePlayer.js?v=11";
-import { evaluateDictation, generateNextHint } from "./dictation.js?v=11";
-import { VoiceRecorder } from "./recorder.js?v=11";
-import { KanjiStudio } from "./kanji.js?v=11";
+import { YouTubePlayerController } from "./youtubePlayer.js?v=12";
+import { evaluateDictation, generateNextHint } from "./dictation.js?v=12";
+import { VoiceRecorder } from "./recorder.js?v=12";
+import { KanjiStudio } from "./kanji.js?v=12";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -152,6 +152,9 @@ function showView(viewName) {
 
   if (viewName !== "studio") {
     player?.pause();
+  }
+  if (viewName !== "kanji") {
+    kanjiStudio?.pauseClock?.();
   }
 
   $("#studio-view").classList.toggle("hidden", viewName !== "studio");
