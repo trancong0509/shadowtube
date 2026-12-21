@@ -1,7 +1,8 @@
-import { YouTubePlayerController } from "./youtubePlayer.js?v=12";
-import { evaluateDictation, generateNextHint } from "./dictation.js?v=12";
-import { VoiceRecorder } from "./recorder.js?v=12";
-import { KanjiStudio } from "./kanji.js?v=12";
+import { YouTubePlayerController } from "./youtubePlayer.js?v=13";
+import { evaluateDictation, generateNextHint } from "./dictation.js?v=13";
+import { VoiceRecorder } from "./recorder.js?v=13";
+import { KanjiStudio } from "./kanji.js?v=13";
+import { LocalCourseStudio } from "./course.js?v=13";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -50,6 +51,7 @@ const recorder = new VoiceRecorder();
 const lookupCache = new Map();
 let player = null;
 let kanjiStudio = null;
+let courseStudio = null;
 let toastTimer = null;
 let videoRevealTimer = null;
 let ipadUnlockTimer = null;
@@ -156,16 +158,22 @@ function showView(viewName) {
   if (viewName !== "kanji") {
     kanjiStudio?.pauseClock?.();
   }
+  if (viewName !== "course") {
+    courseStudio?.pauseMedia?.();
+  }
 
   $("#studio-view").classList.toggle("hidden", viewName !== "studio");
   $("#library-view").classList.toggle("hidden", viewName !== "library");
   $("#kanji-view").classList.toggle("hidden", viewName !== "kanji");
+  $("#course-view").classList.toggle("hidden", viewName !== "course");
 
   if (viewName === "library") {
     $("#btn-return-studio").classList.toggle("hidden", !state.lesson);
     refreshLibraryList();
   } else if (viewName === "kanji") {
     kanjiStudio?.init();
+  } else if (viewName === "course") {
+    courseStudio?.init();
   }
 }
 
@@ -1886,6 +1894,7 @@ async function init() {
   });
 
   kanjiStudio = new KanjiStudio($("#kanji-view"), showToast);
+  courseStudio = new LocalCourseStudio($("#course-view"), showToast);
   bindEvents();
   try {
     applyTheme(localStorage.getItem("shadowtube_theme") === "dark", false);

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 import qrcode
 import qrcode.image.svg
 
+from backend.local_course import build_course_tree, stream_local_course_file
 from backend.nlp_service import detect_language, lookup_word_vi, tokenize_sentence, translate_texts_to_vi
 from backend.storage import (
     delete_lesson,
@@ -220,6 +221,16 @@ def api_stateless_retokenize(req: StatelessRetokenizeRequest) -> dict[str, Any]:
 @app.post("/api/tools/translate")
 def api_stateless_translate(req: StatelessTranslateRequest) -> dict[str, Any]:
     return {"translations": translate_texts_to_vi(req.texts, source_lang=req.language or "auto")}
+
+
+@app.get("/api/local-course/tree")
+def api_local_course_tree() -> dict[str, Any]:
+    return build_course_tree()
+
+
+@app.get("/api/local-course/stream")
+def api_local_course_stream(path: str, request: Request):
+    return stream_local_course_file(path, request)
 
 
 @app.get("/api/lessons")

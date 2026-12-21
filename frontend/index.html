@@ -30,7 +30,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Sans+JP:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=12" />
+  <link rel="stylesheet" href="/static/styles.css?v=13" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -54,6 +54,10 @@
           <span class="taskbar-kanji-glyph">漢</span>
           <span>Học Kanji N5</span>
           <span id="taskbar-kanji-badge" class="taskbar-badge">161</span>
+        </button>
+        <button class="taskbar-tab" data-nav="course" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+          <span>Khóa học N5</span>
         </button>
       </div>
 
@@ -486,6 +490,11 @@
     <div id="kanji-view" class="kanji-view hidden">
       <!-- Rendered dynamically by KanjiStudio -->
     </div>
+
+    <!-- ===================== LOCAL COURSE N5 VIEW ===================== -->
+    <div id="course-view" class="course-view hidden">
+      <!-- Rendered dynamically by LocalCourseStudio -->
+    </div>
   </div>
 
   <!-- ===================== MODALS ===================== -->
@@ -635,6 +644,6 @@
 
   <!-- YouTube IFrame API -->
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/static/js/app.js?v=12"></script>
+  <script type="module" src="/static/js/app.js?v=13"></script>
 </body>
 </html>
