@@ -2,7 +2,7 @@ import { YouTubePlayerController } from "./youtubePlayer.js?v=13";
 import { evaluateDictation, generateNextHint } from "./dictation.js?v=13";
 import { VoiceRecorder } from "./recorder.js?v=13";
 import { KanjiStudio } from "./kanji.js?v=13";
-import { LocalCourseStudio } from "./course.js?v=15";
+import { LocalCourseStudio } from "./course.js?v=16";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));

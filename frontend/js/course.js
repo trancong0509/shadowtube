@@ -229,6 +229,7 @@ export class LocalCourseStudio {
 
     this.activePath = localStorage.getItem(LS_LAST_ITEM) || "";
     this.expandedChapters = new Set();
+    this.expandedSections = new Set();
     this.searchQuery = "";
     this.typeFilter = "all"; // 'all' | 'video' | 'pdf' | 'unwatched'
 
@@ -292,8 +293,11 @@ export class LocalCourseStudio {
     const activeItem = this.getActiveItem();
     if (activeItem) {
       this.expandedChapters.add(activeItem.chapter);
+      this.expandedSections.add(`${activeItem.chapter}::${activeItem.section}`);
     } else if (treeData.chapters?.length) {
       this.expandedChapters.add(treeData.chapters[0].name);
+      const firstSec = treeData.chapters[0].sections?.[0];
+      if (firstSec) this.expandedSections.add(`${treeData.chapters[0].name}::${firstSec.name}`);
     }
   }
 
@@ -464,6 +468,7 @@ export class LocalCourseStudio {
     if (!item) return;
     this.activePath = item.path;
     this.expandedChapters.add(item.chapter);
+    this.expandedSections.add(`${item.chapter}::${item.section}`);
     this.render();
     this.loadActiveMedia(autoPlay);
   }
@@ -550,33 +555,45 @@ export class LocalCourseStudio {
 
         const sectionsHtml = isOpen
           ? filteredSections
-              .map(
-                (sec) => `
-              ${
-                sec.name && sec.name !== "Chung"
-                  ? `<div class="course-section-label">${escapeHtml(sec.name)}</div>`
-                  : ""
-              }
-              ${sec.items
-                .map((it) => {
-                  const isAct = active && it.path === active.path;
-                  const done = this.watched.has(it.path);
-                  const pos = Number(this.positions[it.path] || 0);
-                  return `
-                    <button class="course-item-row ${isAct ? "active" : ""} ${done ? "done" : ""}" data-course-path="${escapeHtml(
-                    it.path
-                  )}">
-                      <span class="ci-icon">${done ? "✅" : it.is_kanji ? "漢" : it.type === "video" ? "🎬" : "📄"}</span>
-                      <span class="ci-main">
-                        <span class="ci-title">${escapeHtml(it.name)}</span>
-                        <span class="ci-meta">${it.size_mb} MB${pos > 5 && !done ? ` · Đang xem ${formatClock(pos)}` : ""}</span>
-                      </span>
+              .map((sec) => {
+                const secKey = `${ch.name}::${sec.name}`;
+                const hasNamedSection = Boolean(sec.name && sec.name !== "Chung");
+                const secOpen =
+                  !hasNamedSection || Boolean(qNorm) || this.expandedSections.has(secKey);
+                const secDone = sec.items.filter((it) => this.watched.has(it.path)).length;
+                const itemsHtml = secOpen
+                  ? sec.items
+                      .map((it) => {
+                        const isAct = active && it.path === active.path;
+                        const done = this.watched.has(it.path);
+                        const pos = Number(this.positions[it.path] || 0);
+                        return `
+                          <button class="course-item-row ${isAct ? "active" : ""} ${done ? "done" : ""}" data-course-path="${escapeHtml(
+                          it.path
+                        )}">
+                            <span class="ci-icon">${done ? "✅" : it.is_kanji ? "漢" : it.type === "video" ? "🎬" : "📄"}</span>
+                            <span class="ci-main">
+                              <span class="ci-title">${escapeHtml(it.name)}</span>
+                              <span class="ci-meta">${it.size_mb} MB${pos > 5 && !done ? ` · Đang xem ${formatClock(pos)}` : ""}</span>
+                            </span>
+                          </button>
+                        `;
+                      })
+                      .join("")
+                  : "";
+
+                if (!hasNamedSection) return itemsHtml;
+                return `
+                  <div class="course-section-group">
+                    <button class="course-section-label ${secOpen ? "open" : ""}" data-toggle-sec="${escapeHtml(secKey)}">
+                      <span class="csl-arrow">${secOpen ? "▾" : "▸"}</span>
+                      <span class="csl-name">${escapeHtml(sec.name)}</span>
+                      <span class="csl-count">${secDone}/${sec.items.length}</span>
                     </button>
-                  `;
-                })
-                .join("")}
-            `
-              )
+                    ${secOpen ? `<div class="course-section-items">${itemsHtml}</div>` : ""}
+                  </div>
+                `;
+              })
               .join("")
           : "";
 
@@ -608,6 +625,14 @@ export class LocalCourseStudio {
         const ch = btn.dataset.toggleCh;
         if (this.expandedChapters.has(ch)) this.expandedChapters.delete(ch);
         else this.expandedChapters.add(ch);
+        this.refreshPlaylistDom();
+      });
+    });
+    this.root.querySelectorAll("[data-toggle-sec]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.toggleSec;
+        if (this.expandedSections.has(key)) this.expandedSections.delete(key);
+        else this.expandedSections.add(key);
         this.refreshPlaylistDom();
       });
     });
@@ -780,6 +805,16 @@ export class LocalCourseStudio {
     this.root.querySelectorAll("[data-c-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.typeFilter = btn.dataset.cFilter;
+        if (this.typeFilter === "kanji" || this.typeFilter === "pdf") {
+          for (const ch of this.tree?.chapters || []) {
+            for (const sec of ch.sections || []) {
+              const hasMatch = sec.items.some((it) =>
+                this.typeFilter === "kanji" ? it.is_kanji : it.type === "pdf"
+              );
+              if (hasMatch) this.expandedSections.add(`${ch.name}::${sec.name}`);
+            }
+          }
+        }
         this.root.querySelectorAll("[data-c-filter]").forEach((b) => {
           b.classList.toggle("active", b.dataset.cFilter === this.typeFilter);
         });
