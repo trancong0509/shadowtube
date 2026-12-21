@@ -21,6 +21,22 @@ const VIDEO_EXTS = new Set([".mp4", ".webm", ".m4v", ".mov"]);
 const DOC_EXTS = new Set([".pdf"]);
 const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
+const KANJI_ONLY_RE = /^[\u4e00-\u9faf\u3005々\s、・,/\-]+$/;
+const HAS_KANJI_RE = /[\u4e00-\u9faf]/;
+
+function isKanjiVideo(stem) {
+  const s = String(stem || "").replace(/\s*-\s*dungmori.*$/i, "").trim();
+  const body = s.replace(/^\d+(?:[.\s]+\d+)?\s*/, "").trim();
+  if (body && HAS_KANJI_RE.test(body) && KANJI_ONLY_RE.test(body)) {
+    return true;
+  }
+  const low = stripAccents(s);
+  if ((low.includes("chu han") || low.includes("kanji")) && !low.includes("tu vung")) {
+    return true;
+  }
+  return false;
+}
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -61,11 +77,12 @@ function chapterRank(name) {
 
 function sectionRank(name) {
   const low = stripAccents(name).trim();
-  if (!low || low === "chung") return 0;
-  if (low.startsWith("phan")) return 1;
-  if (low.includes("gioi thieu")) return 2;
-  if (low.includes("luyen") || low.includes("nghe") || low.includes("doc")) return 3;
-  return 2;
+  if (low.includes("chu han") || String(name || "").trim().startsWith("漢")) return 0;
+  if (!low || low === "chung") return 1;
+  if (low.startsWith("phan")) return 2;
+  if (low.includes("gioi thieu")) return 3;
+  if (low.includes("luyen") || low.includes("nghe") || low.includes("doc")) return 4;
+  return 3;
 }
 
 function loadJson(key, fallback) {
@@ -150,7 +167,10 @@ function buildTreeFromRecords(rootName, records) {
     if (rec.type === "video") totalVideos++;
     else totalPdfs++;
 
-    const item = { ...rec, chapter: chapterName, section: sectionName };
+    const kanjiFlag = rec.type === "video" && isKanjiVideo(rec.name);
+    if (kanjiFlag) sectionName = "漢 Chữ Hán";
+
+    const item = { ...rec, is_kanji: kanjiFlag, chapter: chapterName, section: sectionName };
     if (!chapterMap.has(chapterName)) chapterMap.set(chapterName, new Map());
     const secMap = chapterMap.get(chapterName);
     if (!secMap.has(sectionName)) secMap.set(sectionName, []);
@@ -510,6 +530,7 @@ export class LocalCourseStudio {
           const matched = sec.items.filter((it) => {
             if (this.typeFilter === "video" && it.type !== "video") return false;
             if (this.typeFilter === "pdf" && it.type !== "pdf") return false;
+            if (this.typeFilter === "kanji" && !it.is_kanji) return false;
             if (this.typeFilter === "unwatched" && this.watched.has(it.path)) return false;
             if (qNorm) {
               const hay = stripAccents(`${ch.name} ${sec.name} ${it.name}`);
@@ -545,7 +566,7 @@ export class LocalCourseStudio {
                     <button class="course-item-row ${isAct ? "active" : ""} ${done ? "done" : ""}" data-course-path="${escapeHtml(
                     it.path
                   )}">
-                      <span class="ci-icon">${done ? "✅" : it.type === "video" ? "🎬" : "📄"}</span>
+                      <span class="ci-icon">${done ? "✅" : it.is_kanji ? "漢" : it.type === "video" ? "🎬" : "📄"}</span>
                       <span class="ci-main">
                         <span class="ci-title">${escapeHtml(it.name)}</span>
                         <span class="ci-meta">${it.size_mb} MB${pos > 5 && !done ? ` · Đang xem ${formatClock(pos)}` : ""}</span>
@@ -712,6 +733,7 @@ export class LocalCourseStudio {
             )}" />
             <div class="course-filter-pills">
               <button class="mini-pill-btn ${this.typeFilter === "all" ? "active" : ""}" data-c-filter="all">Tất cả</button>
+              <button class="mini-pill-btn ${this.typeFilter === "kanji" ? "active" : ""}" data-c-filter="kanji">漢 Chữ Hán</button>
               <button class="mini-pill-btn ${this.typeFilter === "video" ? "active" : ""}" data-c-filter="video">🎬 Video</button>
               <button class="mini-pill-btn ${this.typeFilter === "pdf" ? "active" : ""}" data-c-filter="pdf">📄 PDF</button>
               <button class="mini-pill-btn ${this.typeFilter === "unwatched" ? "active" : ""}" data-c-filter="unwatched">○ Chưa xem</button>

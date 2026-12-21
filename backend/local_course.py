@@ -12,6 +12,20 @@ ALLOWED_VIDEO_EXTS = {".mp4", ".webm", ".m4v", ".mov"}
 ALLOWED_DOC_EXTS = {".pdf"}
 ALLOWED_EXTS = ALLOWED_VIDEO_EXTS | ALLOWED_DOC_EXTS
 
+KANJI_ONLY_RE = re.compile(r"^[\u4e00-\u9faf\u3005々\s、・,/\-]+$")
+HAS_KANJI_RE = re.compile(r"[\u4e00-\u9faf]")
+
+
+def is_kanji_video(stem: str) -> bool:
+    s = re.sub(r"\s*-\s*dungmori.*$", "", stem, flags=re.IGNORECASE).strip()
+    body = re.sub(r"^\d+(?:[\.\s]+\d+)?\s*", "", s).strip()
+    if body and HAS_KANJI_RE.search(body) and KANJI_ONLY_RE.match(body):
+        return True
+    low = s.lower()
+    if ("chữ hán" in low or "chu han" in low or "kanji" in low) and "từ vựng" not in low and "tu vung" not in low:
+        return True
+    return False
+
 
 def get_course_root() -> Path | None:
     if os.environ.get("VERCEL"):
@@ -43,15 +57,17 @@ def _chapter_sort_key(name: str) -> tuple[int, list[Any]]:
 
 def _section_sort_key(name: str) -> tuple[int, list[Any]]:
     low = name.strip().lower()
-    if not low or low == "chung":
+    if "chữ hán" in low or "chu han" in low or low.startswith("漢"):
         return (0, _natural_key(name))
-    if low.startswith("phần") or low.startswith("phan"):
+    if not low or low == "chung":
         return (1, _natural_key(name))
-    if "giới thiệu" in low or "gioi thieu" in low:
+    if low.startswith("phần") or low.startswith("phan"):
         return (2, _natural_key(name))
-    if "luyện" in low or "luyen" in low or "nghe" in low or "đọc" in low:
+    if "giới thiệu" in low or "gioi thieu" in low:
         return (3, _natural_key(name))
-    return (2, _natural_key(name))
+    if "luyện" in low or "luyen" in low or "nghe" in low or "đọc" in low:
+        return (4, _natural_key(name))
+    return (3, _natural_key(name))
 
 
 def build_course_tree() -> dict[str, Any]:
@@ -94,6 +110,11 @@ def build_course_tree() -> dict[str, Any]:
                 section_name = " / ".join(parts[1:-1])
 
             file_type = "video" if ext in ALLOWED_VIDEO_EXTS else "pdf"
+            stem_name = Path(fname).stem
+            kanji_flag = file_type == "video" and is_kanji_video(stem_name)
+            if kanji_flag:
+                section_name = "漢 Chữ Hán"
+
             if file_type == "video":
                 total_videos += 1
             else:
@@ -102,10 +123,11 @@ def build_course_tree() -> dict[str, Any]:
             rel_posix = rel.as_posix()
             item = {
                 "path": rel_posix,
-                "name": Path(fname).stem,
+                "name": stem_name,
                 "filename": fname,
                 "ext": ext,
                 "type": file_type,
+                "is_kanji": kanji_flag,
                 "size_mb": round(size_bytes / (1024 * 1024), 1),
                 "chapter": chapter_name,
                 "section": section_name,
