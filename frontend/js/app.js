@@ -3,6 +3,7 @@ import { evaluateDictation, generateNextHint } from "./dictation.js?v=13";
 import { VoiceRecorder } from "./recorder.js?v=13";
 import { KanjiStudio } from "./kanji.js?v=13";
 import { LocalCourseStudio } from "./course.js?v=17";
+import { PronunciationChecker } from "./pronunciation.js?v=18";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -48,6 +49,7 @@ const state = {
 };
 
 const recorder = new VoiceRecorder();
+const pronChecker = new PronunciationChecker();
 const lookupCache = new Map();
 let player = null;
 let kanjiStudio = null;
@@ -154,6 +156,7 @@ function showView(viewName) {
 
   if (viewName !== "studio") {
     player?.pause();
+    stopPronunciationIfListening();
   }
   if (viewName !== "kanji") {
     kanjiStudio?.pauseClock?.();
@@ -459,6 +462,7 @@ function openLesson(lesson) {
   state.dictationRevealed = new Set();
   state.filterFlaggedOnly = false;
   recorder.clearAll();
+  stopPronunciationIfListening();
 
   $("#btn-filter-flagged").classList.remove("active");
   $("#lesson-title").textContent = lesson.title || "YouTube Shadowing";
@@ -567,12 +571,27 @@ function renderTranscriptList() {
           ? `<div class="sentence-translation">${escapeHtml(s.translation)}</div>`
           : "";
 
+      const pronRes = state.lesson ? pronChecker.getResult(state.lesson.id, idx) : null;
+      const pronTier =
+        pronRes && typeof pronRes.bestScore === "number"
+          ? pronRes.bestScore >= 85
+            ? "good"
+            : pronRes.bestScore >= 60
+              ? "warn"
+              : "bad"
+          : "";
+      const pronBadgeHtml =
+        pronRes && typeof pronRes.bestScore === "number"
+          ? `<span class="pron-card-badge ${pronTier}" title="Điểm phát âm cao nhất câu này">🎤 ${pronRes.bestScore}%</span>`
+          : "";
+
       return `
         <article class="sentence-card ${isActive ? "active" : ""} ${isMasked ? "masked-dictation" : ""}" data-idx="${idx}">
           <div class="sentence-card-top">
             <div class="sentence-badge-group">
               <span class="sentence-badge">#${s.index}</span>
               <span class="sentence-time-tag">${formatTime(s.start)}</span>
+              ${pronBadgeHtml}
             </div>
             <button class="flag-btn ${s.flagged ? "flagged" : ""}" data-flag-idx="${idx}" title="Đánh dấu câu cần ôn lại">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
@@ -617,15 +636,19 @@ function renderFocusCard() {
   }
 
   // Shadowing Focus Card
+  const pronRes = state.lesson ? pronChecker.getResult(state.lesson.id, state.activeIdx) : null;
   const chunks = s.chunks?.length ? s.chunks : [{ text: s.text, reading: "", segments: [{ t: s.text }] }];
   chunksEl.innerHTML = chunks
-    .map(
-      (c, i) =>
-        `<span class="focus-chunk" data-chunk-idx="${i}" data-text="${escapeHtml(c.text)}" data-reading="${escapeHtml(
-          c.reading || ""
-        )}">${renderChunkRubyHtml(c)}</span>`
-    )
+    .map((c, i) => {
+      const pStatus = pronRes?.chunks?.[i]?.status || "";
+      const pronCls = pStatus ? ` pron-${pStatus}` : "";
+      return `<span class="focus-chunk${pronCls}" data-chunk-idx="${i}" data-text="${escapeHtml(c.text)}" data-reading="${escapeHtml(
+        c.reading || ""
+      )}">${renderChunkRubyHtml(c)}</span>`;
+    })
     .join("");
+
+  renderPronunciationUI(pronRes);
 
   const showTrans = state.showMainTrans && Boolean(s.translation);
   transEl.textContent = showTrans ? s.translation : "";
@@ -677,6 +700,7 @@ function selectSentence(idx, seekAndPlay = true) {
   state.inActiveSentence = true;
 
   if (changed) {
+    stopPronunciationIfListening();
     $("#dictation-input").value = "";
     $("#dictation-feedback").classList.add("hidden");
   }
@@ -798,6 +822,7 @@ function onPlayerTick(currentTime, duration, isPlaying) {
 
   if (idxChanged || overlayChanged) {
     if (idxChanged) {
+      stopPronunciationIfListening();
       state.activeIdx = matchedIdx;
       state.loopTargetIdx = matchedIdx;
       state.autoPausedForIdx = -1;
@@ -1001,6 +1026,7 @@ function setSpeed(spd) {
 }
 
 function switchMode(mode) {
+  stopPronunciationIfListening();
   state.mode = mode;
   $$(".mode-tab").forEach((tab) => {
     const active = tab.dataset.mode === mode;
@@ -1342,6 +1368,177 @@ function exportSrt() {
   showToast("Đã tải xuống file .SRT!");
 }
 
+// ===================== PRONUNCIATION CHECKER =====================
+function getPronTier(score) {
+  if (score >= 85) return "good";
+  if (score >= 65) return "mid";
+  if (score >= 45) return "warn";
+  return "bad";
+}
+
+function updatePronunciationButtonUI(isListening, isEvaluating = false) {
+  const btn = $("#btn-check-pron");
+  const label = $("#btn-check-pron-label");
+  const liveBar = $("#pron-live-bar");
+  if (!btn || !label) return;
+
+  btn.classList.toggle("listening", isListening);
+  btn.disabled = isEvaluating;
+  if (isEvaluating) {
+    label.textContent = "Đang chấm điểm...";
+  } else if (isListening) {
+    label.textContent = "Dừng & Chấm điểm";
+  } else {
+    label.textContent = "Check phát âm";
+  }
+  liveBar?.classList.toggle("hidden", !isListening && !isEvaluating);
+}
+
+function stopPronunciationIfListening() {
+  if (pronChecker.isListening) {
+    pronChecker.cancel();
+    updatePronunciationButtonUI(false, false);
+  }
+}
+
+function renderPronunciationSummary() {
+  const sumEl = $("#pron-lesson-summary");
+  if (!sumEl || !state.lesson) return;
+  const stats = pronChecker.getLessonStats(state.lesson.id, getSentences().length);
+  if (!stats.checked) {
+    sumEl.innerHTML = `<span class="pron-sum-muted">Chưa check câu nào · 0/${stats.total}</span>`;
+    return;
+  }
+  const tier = getPronTier(stats.avg);
+  sumEl.innerHTML = `
+    <span class="pron-sum-pill ${tier}">
+      Đã check <strong>${stats.checked}/${stats.total}</strong> câu · TB <strong>${stats.avg}%</strong>
+    </span>
+  `;
+}
+
+function renderPronunciationUI(result) {
+  renderPronunciationSummary();
+  const card = $("#pron-result-card");
+  if (!card) return;
+  if (!result || typeof result.score !== "number") {
+    card.classList.add("hidden");
+    return;
+  }
+
+  const score = Math.max(0, Math.min(100, Math.round(result.score)));
+  const tier = getPronTier(score);
+  const circumference = 2 * Math.PI * 28; // r=28 => 175.93
+  const offset = circumference * (1 - score / 100);
+
+  card.classList.remove("hidden");
+  card.dataset.tier = tier;
+
+  const ringWrap = $("#pron-ring-wrap");
+  if (ringWrap) ringWrap.dataset.tier = tier;
+  const arc = $("#pron-ring-arc");
+  if (arc) {
+    arc.style.strokeDasharray = circumference.toFixed(2);
+    arc.style.strokeDashoffset = offset.toFixed(2);
+  }
+  $("#pron-score-pct").textContent = `${score}%`;
+  $("#pron-verdict").textContent = result.verdict || "";
+  $("#pron-tip").textContent = result.tip || "";
+
+  const bestBadge = $("#pron-best-badge");
+  if (result.bestScore && result.bestScore > score) {
+    bestBadge.textContent = `Cao nhất: ${result.bestScore}%`;
+    bestBadge.classList.remove("hidden");
+  } else if (result.attempts > 1) {
+    bestBadge.textContent = `Lần thử #${result.attempts}`;
+    bestBadge.classList.remove("hidden");
+  } else {
+    bestBadge.classList.add("hidden");
+  }
+
+  $("#pron-spoken-text").textContent = result.spoken_best || "(không rõ)";
+
+  const phonRow = $("#pron-phonetic-row");
+  if (result.language === "ja" && result.expected_reading && result.spoken_reading && score < 100) {
+    $("#pron-exp-reading").textContent = result.expected_reading;
+    $("#pron-spk-reading").textContent = result.spoken_reading;
+    phonRow.classList.remove("hidden");
+  } else {
+    phonRow.classList.add("hidden");
+  }
+
+  const chunksEl = $("#pron-chunks-breakdown");
+  const chunkList = Array.isArray(result.chunks) ? result.chunks : [];
+  chunksEl.innerHTML = chunkList
+    .map(
+      (c) => `
+      <span class="pron-chunk-pill ${c.status || "good"}" title="Độ khớp cụm này: ${c.score ?? 100}%">
+        <span class="pcp-text">${escapeHtml(c.text)}</span>
+        <span class="pcp-pct">${c.score ?? 100}%</span>
+      </span>
+    `
+    )
+    .join("");
+}
+
+function handleTogglePronunciationCheck() {
+  if (state.mode !== "shadowing") {
+    switchMode("shadowing");
+  }
+  const s = getActiveSentence();
+  if (!s || !state.lesson) return;
+
+  if (pronChecker.isListening) {
+    pronChecker.stopAndEvaluate();
+    return;
+  }
+
+  // Stop voice recorder if active and pause video so YouTube audio doesn't leak into the mic
+  if (recorder.isRecording) {
+    recorder.stop();
+  }
+  player?.pause();
+  hideWordPopover();
+
+  const targetIdx = state.activeIdx;
+  const lessonId = state.lesson.id;
+
+  pronChecker.start({
+    lessonId,
+    sentenceIdx: targetIdx,
+    sentence: s,
+    language: state.lesson.language || "ja",
+    onStart: () => {
+      updatePronunciationButtonUI(true, false);
+      const liveText = $("#pron-live-text");
+      if (liveText) liveText.textContent = `Đang lắng nghe câu #${s.index}... Hãy đọc to rõ (tự chấm sau khi ngừng nói)`;
+    },
+    onInterim: (preview) => {
+      const liveText = $("#pron-live-text");
+      if (liveText) {
+        liveText.textContent = preview ? `Đang nghe: “${preview}”` : "Đang lắng nghe...";
+      }
+    },
+    onEvaluating: (spoken) => {
+      updatePronunciationButtonUI(false, true);
+      const liveText = $("#pron-live-text");
+      if (liveText) liveText.textContent = `Đang chấm điểm ngữ âm: “${spoken}”...`;
+    },
+    onResult: (saved) => {
+      updatePronunciationButtonUI(false, false);
+      if (state.lesson?.id === lessonId && state.activeIdx === targetIdx) {
+        renderFocusCard();
+      }
+      renderTranscriptList();
+      showToast(`🎤 Kết quả câu #${s.index}: ${saved.score}%`, 2200);
+    },
+    onError: (msg) => {
+      updatePronunciationButtonUI(false, false);
+      showToast(msg, 3800);
+    },
+  });
+}
+
 // ===================== VOICE RECORDING =====================
 async function handleToggleRecording() {
   const btn = $("#btn-record-voice");
@@ -1468,6 +1665,18 @@ function bindEvents() {
   $("#btn-next").addEventListener("click", nextSentence);
   $("#btn-loop-sentence").addEventListener("click", toggleLoopSentence);
   $("#btn-record-voice").addEventListener("click", handleToggleRecording);
+  $("#btn-check-pron").addEventListener("click", handleTogglePronunciationCheck);
+  $("#btn-pron-listen").addEventListener("click", () => {
+    stopPronunciationIfListening();
+    replayCurrentSentence();
+  });
+  $("#btn-pron-retry").addEventListener("click", handleTogglePronunciationCheck);
+  $("#btn-pron-clear").addEventListener("click", () => {
+    if (!state.lesson) return;
+    pronChecker.clearResult(state.lesson.id, state.activeIdx);
+    renderFocusCard();
+    renderTranscriptList();
+  });
   $("#btn-rec-delete").addEventListener("click", () => {
     recorder.deleteRecording(state.activeIdx);
     renderFocusCard();
@@ -1857,6 +2066,9 @@ function bindEvents() {
     } else if (k === "v") {
       e.preventDefault();
       toggleHideVideo();
+    } else if (k === "s") {
+      e.preventDefault();
+      handleTogglePronunciationCheck();
     } else if (k === "g") {
       e.preventDefault();
       handleToggleRecording();

@@ -12,7 +12,7 @@ import qrcode
 import qrcode.image.svg
 
 from backend.local_course import build_course_tree, stream_local_course_blob, stream_local_course_file
-from backend.nlp_service import detect_language, lookup_word_vi, tokenize_sentence, translate_texts_to_vi
+from backend.nlp_service import detect_language, evaluate_pronunciation, lookup_word_vi, tokenize_sentence, translate_texts_to_vi
 from backend.storage import (
     delete_lesson,
     get_lesson,
@@ -99,6 +99,14 @@ class StatelessRetokenizeRequest(BaseModel):
 class StatelessTranslateRequest(BaseModel):
     language: str = "auto"
     texts: list[str]
+
+
+class PronunciationCheckRequest(BaseModel):
+    expected_text: str
+    expected_chunks: list[dict[str, Any]] | None = None
+    spoken_text: str = ""
+    alternatives: list[str] = []
+    language: str = "ja"
 
 
 def _build_sentences_payload(
@@ -221,6 +229,17 @@ def api_stateless_retokenize(req: StatelessRetokenizeRequest) -> dict[str, Any]:
 @app.post("/api/tools/translate")
 def api_stateless_translate(req: StatelessTranslateRequest) -> dict[str, Any]:
     return {"translations": translate_texts_to_vi(req.texts, source_lang=req.language or "auto")}
+
+
+@app.post("/api/tools/check-pronunciation")
+def api_check_pronunciation(req: PronunciationCheckRequest) -> dict[str, Any]:
+    return evaluate_pronunciation(
+        expected_text=req.expected_text,
+        expected_chunks=req.expected_chunks,
+        spoken_text=req.spoken_text,
+        alternatives=req.alternatives,
+        language=req.language or "ja",
+    )
 
 
 @app.get("/api/local-course/tree")

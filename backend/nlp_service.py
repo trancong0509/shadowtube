@@ -428,3 +428,335 @@ def lookup_word_vi(word: str, lang: str = "ja") -> dict[str, Any]:
         "base_translation": base_translation,
     }
 
+
+# ===================== PRONUNCIATION CHECKER (PHONETIC SCORING) =====================
+
+_STRIP_PHON_PUNCT_RE = re.compile(r"[。、！？!?,.\-—–「」『』（）()\[\]\"'’‘“”・…\s〜~♪♫]+")
+
+_VOWEL_FOR_KANA = {
+    "あ": "あ", "か": "あ", "が": "あ", "さ": "あ", "ざ": "あ", "た": "あ", "だ": "あ", "な": "あ", "は": "あ", "ば": "あ", "ぱ": "あ", "ま": "あ", "や": "あ", "ら": "あ", "わ": "あ", "ぁ": "あ", "ゃ": "あ",
+    "い": "い", "き": "い", "ぎ": "い", "し": "い", "じ": "い", "ち": "い", "ぢ": "い", "に": "い", "ひ": "い", "び": "い", "ぴ": "い", "み": "い", "り": "い", "ぃ": "い",
+    "う": "う", "く": "う", "ぐ": "う", "す": "う", "ず": "う", "つ": "う", "づ": "う", "ぬ": "う", "ふ": "う", "ぶ": "う", "ぷ": "う", "む": "う", "ゆ": "う", "る": "う", "ぅ": "う", "ゅ": "う",
+    "え": "え", "け": "え", "げ": "え", "せ": "え", "ぜ": "え", "て": "え", "で": "え", "ね": "え", "へ": "え", "べ": "え", "ぺ": "え", "め": "え", "れ": "え", "ぇ": "え",
+    "お": "お", "こ": "お", "ご": "お", "そ": "お", "ぞ": "お", "と": "お", "ど": "お", "の": "お", "ほ": "お", "ぼ": "お", "ぽ": "お", "も": "お", "よ": "お", "ろ": "お", "を": "お", "ぉ": "お", "ょ": "お",
+}
+
+_KANJI_DIGITS = "〇一二三四五六七八九"
+
+
+def _int_to_jp_kanji(n: int) -> str:
+    if n == 0:
+        return "ゼロ"
+    if n >= 10000:
+        return str(n)
+    parts: list[str] = []
+    thousands, rem = divmod(n, 1000)
+    hundreds, rem = divmod(rem, 100)
+    tens, ones = divmod(rem, 10)
+    if thousands:
+        parts.append(("" if thousands == 1 else _KANJI_DIGITS[thousands]) + "千")
+    if hundreds:
+        parts.append(("" if hundreds == 1 else _KANJI_DIGITS[hundreds]) + "百")
+    if tens:
+        parts.append(("" if tens == 1 else _KANJI_DIGITS[tens]) + "十")
+    if ones:
+        parts.append(_KANJI_DIGITS[ones])
+    return "".join(parts)
+
+
+def _normalize_jp_numbers(text: str) -> str:
+    return re.sub(r"\d+", lambda m: _int_to_jp_kanji(int(m.group(0))) if len(m.group(0)) <= 4 else m.group(0), text)
+
+
+def _expand_chouon(hira: str) -> str:
+    out: list[str] = []
+    for ch in hira:
+        if ch == "ー" and out:
+            out.append(_VOWEL_FOR_KANA.get(out[-1], "ー"))
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def to_japanese_phonetic(text: str) -> str:
+    """
+    Convert any Japanese text (Kanji/Katakana/Hiragana/digits) into normalized
+    spoken phonetic Hiragana so homophones and orthography differences never
+    unfairly penalize pronunciation accuracy.
+    """
+    cleaned = unicodedata.normalize("NFKC", (text or "").strip())
+    cleaned = _STRIP_PHON_PUNCT_RE.sub("", cleaned)
+    if not cleaned:
+        return ""
+    cleaned = _normalize_jp_numbers(cleaned)
+
+    tokens = list(get_janome().tokenize(cleaned))
+    parts: list[str] = []
+    for tok in tokens:
+        surf = tok.surface
+        main_pos = tok.part_of_speech.split(",")[0]
+        if main_pos == "助詞" and surf == "は":
+            parts.append("わ")
+            continue
+        if main_pos == "助詞" and surf == "へ":
+            parts.append("え")
+            continue
+        if main_pos == "助詞" and surf == "を":
+            parts.append("お")
+            continue
+
+        raw_read = tok.reading
+        if raw_read and raw_read != "*":
+            hira = katakana_to_hiragana(raw_read)
+        elif contains_kanji(surf):
+            k_parts = get_kakasi().convert(surf)
+            hira = "".join(p.get("hira", p.get("orig", "")) for p in k_parts)
+        else:
+            hira = katakana_to_hiragana(surf)
+        parts.append(hira)
+
+    phon = "".join(parts)
+    phon = _STRIP_PHON_PUNCT_RE.sub("", phon)
+    phon = _expand_chouon(phon)
+    # Spoken phonetic equivalences in modern Japanese
+    phon = phon.replace("を", "お").replace("ぢ", "じ").replace("づ", "ず")
+    phon = phon.replace("こんにちは", "こんにちわ").replace("こんばんは", "こんばんわ")
+    return phon.lower()
+
+
+_EN_CONTRACTIONS = {
+    "i'm": "i am", "you're": "you are", "we're": "we are", "they're": "they are",
+    "he's": "he is", "she's": "she is", "it's": "it is", "that's": "that is",
+    "there's": "there is", "what's": "what is", "who's": "who is", "let's": "let us",
+    "don't": "do not", "doesn't": "does not", "didn't": "did not",
+    "can't": "can not", "cannot": "can not", "won't": "will not", "wouldn't": "would not",
+    "shouldn't": "should not", "couldn't": "could not", "isn't": "is not",
+    "aren't": "are not", "wasn't": "was not", "weren't": "were not",
+    "haven't": "have not", "hasn't": "has not", "hadn't": "had not",
+    "i've": "i have", "you've": "you have", "we've": "we have", "they've": "they have",
+    "i'll": "i will", "you'll": "you will", "he'll": "he will", "she'll": "she will",
+    "we'll": "we will", "they'll": "they will", "i'd": "i would", "you'd": "you would",
+}
+
+
+def _normalize_latin_words(text: str) -> list[str]:
+    s = unicodedata.normalize("NFKC", (text or "").lower().strip())
+    s = s.replace("’", "'").replace("‘", "'")
+    s = re.sub(r"[^a-z0-9'\s]+", " ", s)
+    words: list[str] = []
+    for raw in s.split():
+        expanded = _EN_CONTRACTIONS.get(raw, raw)
+        for part in expanded.split():
+            cleaned = part.strip("'")
+            if cleaned:
+                words.append(cleaned)
+    return words
+
+
+def _levenshtein_align(seq_a: list[str], seq_b: list[str]) -> tuple[int, list[str]]:
+    """
+    Return (edit_distance, ops_for_a) where ops_for_a has length len(seq_a)
+    and each item is 'match', 'sub', or 'del'.
+    """
+    m, n = len(seq_a), len(seq_b)
+    dp = [[0] * (n + 1) for _ in range(m + 1)]
+    for i in range(m + 1):
+        dp[i][0] = i
+    for j in range(n + 1):
+        dp[0][j] = j
+
+    for i in range(1, m + 1):
+        ai = seq_a[i - 1]
+        row = dp[i]
+        prev_row = dp[i - 1]
+        for j in range(1, n + 1):
+            cost = 0 if ai == seq_b[j - 1] else 1
+            sub_c = prev_row[j - 1] + cost
+            del_c = prev_row[j] + 1
+            ins_c = row[j - 1] + 1
+            row[j] = sub_c if sub_c <= del_c and sub_c <= ins_c else (del_c if del_c <= ins_c else ins_c)
+
+    ops_a = ["del"] * m
+    i, j = m, n
+    while i > 0 or j > 0:
+        if i > 0 and j > 0 and seq_a[i - 1] == seq_b[j - 1] and dp[i][j] == dp[i - 1][j - 1]:
+            ops_a[i - 1] = "match"
+            i -= 1
+            j -= 1
+        elif i > 0 and j > 0 and dp[i][j] == dp[i - 1][j - 1] + 1:
+            ops_a[i - 1] = "sub"
+            i -= 1
+            j -= 1
+        elif i > 0 and dp[i][j] == dp[i - 1][j] + 1:
+            ops_a[i - 1] = "del"
+            i -= 1
+        else:
+            j -= 1
+
+    return dp[m][n], ops_a
+
+
+def _verdict_for_score(score: int) -> tuple[str, str]:
+    if score >= 90:
+        return "🌟 Xuất sắc! Phát âm rất chuẩn", "Bạn nói rất tự nhiên và rõ ràng. Có thể chuyển sang câu tiếp theo!"
+    if score >= 75:
+        return "👍 Khá chuẩn!", "Hầu hết các cụm đã đúng, thử luyện lại vài cụm màu cam/đỏ nhé."
+    if score >= 50:
+        return "🎯 Gần được rồi!", "Nghe lại câu mẫu (R) rồi đọc chậm, rõ từng cụm một."
+    return "🔁 Cần luyện thêm", "Hãy bấm Nghe mẫu (hoặc giảm tốc độ 0.75x) và thử đọc lại từng phần."
+
+
+def evaluate_pronunciation(
+    expected_text: str,
+    expected_chunks: list[dict[str, Any]] | None,
+    spoken_text: str,
+    alternatives: list[str] | None = None,
+    language: str = "ja",
+) -> dict[str, Any]:
+    """
+    Evaluate learner speech recognition output against expected shadowing sentence
+    using phonetic (mora-level Hiragana for Japanese, word-level for Latin languages)
+    alignment. Returns overall % accuracy and per-chunk status ('good'|'warn'|'bad').
+    """
+    detected = detect_language(expected_text, language)
+    candidates: list[str] = []
+    for cand in [spoken_text] + list(alternatives or []):
+        c = (cand or "").strip()
+        if c and c not in candidates:
+            candidates.append(c)
+
+    raw_chunks = expected_chunks if expected_chunks else [{"text": expected_text, "reading": ""}]
+
+    if not candidates:
+        verdict, tip = _verdict_for_score(0)
+        return {
+            "score": 0,
+            "verdict": verdict,
+            "tip": "Không nhận diện được giọng nói. Hãy kiểm tra micro và đọc to rõ hơn nhé.",
+            "language": detected,
+            "spoken_best": "",
+            "expected_reading": to_japanese_phonetic(expected_text) if detected == "ja" else expected_text,
+            "spoken_reading": "",
+            "chunks": [{"text": str(c.get("text", "")), "score": 0, "status": "bad"} for c in raw_chunks],
+        }
+
+    if detected == "ja":
+        chunk_phons: list[str] = []
+        chunk_spans: list[tuple[int, int]] = []
+        cursor = 0
+        for ch in raw_chunks:
+            ch_txt = str(ch.get("text", ""))
+            ch_read = str(ch.get("reading", ""))
+            # Prefer full phonetic conversion of surface text (properly resolves particles は/へ/を & numbers),
+            # falling back to chunk reading if needed
+            ph = to_japanese_phonetic(ch_txt) or to_japanese_phonetic(ch_read)
+            chunk_phons.append(ph)
+            chunk_spans.append((cursor, cursor + len(ph)))
+            cursor += len(ph)
+
+        exp_seq = list("".join(chunk_phons))
+        exp_phon_str = "".join(exp_seq)
+
+        best_res: dict[str, Any] | None = None
+        for cand in candidates:
+            spk_phon = to_japanese_phonetic(cand)
+            spk_seq = list(spk_phon)
+            m, n = len(exp_seq), len(spk_seq)
+            if m == 0:
+                score = 100
+                ops_a: list[str] = []
+            elif n == 0:
+                score = 0
+                ops_a = ["del"] * m
+            else:
+                dist, ops_a = _levenshtein_align(exp_seq, spk_seq)
+                score = max(0, min(100, round((1.0 - dist / max(m, n)) * 100)))
+
+            if best_res is None or score > best_res["score"]:
+                chunk_results = []
+                for idx, ch in enumerate(raw_chunks):
+                    s_i, e_i = chunk_spans[idx]
+                    c_len = e_i - s_i
+                    if c_len <= 0:
+                        c_score = 100
+                    else:
+                        matched = sum(1 for k in range(s_i, e_i) if k < len(ops_a) and ops_a[k] == "match")
+                        c_score = round((matched / c_len) * 100)
+                    status = "good" if c_score >= 80 else ("warn" if c_score >= 45 else "bad")
+                    chunk_results.append({
+                        "text": str(ch.get("text", "")),
+                        "reading": chunk_phons[idx],
+                        "score": c_score,
+                        "status": status,
+                    })
+                best_res = {
+                    "score": score,
+                    "spoken_best": cand,
+                    "expected_reading": exp_phon_str,
+                    "spoken_reading": spk_phon,
+                    "chunks": chunk_results,
+                }
+    else:
+        chunk_word_lists: list[list[str]] = []
+        chunk_spans = []
+        cursor = 0
+        for ch in raw_chunks:
+            wlist = _normalize_latin_words(str(ch.get("text", "")))
+            chunk_word_lists.append(wlist)
+            chunk_spans.append((cursor, cursor + len(wlist)))
+            cursor += len(wlist)
+
+        exp_seq = [w for wl in chunk_word_lists for w in wl]
+        best_res = None
+        for cand in candidates:
+            spk_seq = _normalize_latin_words(cand)
+            m, n = len(exp_seq), len(spk_seq)
+            if m == 0:
+                score = 100
+                ops_a = []
+            elif n == 0:
+                score = 0
+                ops_a = ["del"] * m
+            else:
+                dist, ops_a = _levenshtein_align(exp_seq, spk_seq)
+                score = max(0, min(100, round((1.0 - dist / max(m, n)) * 100)))
+
+            if best_res is None or score > best_res["score"]:
+                chunk_results = []
+                for idx, ch in enumerate(raw_chunks):
+                    s_i, e_i = chunk_spans[idx]
+                    c_len = e_i - s_i
+                    if c_len <= 0:
+                        c_score = 100
+                    else:
+                        matched = sum(1 for k in range(s_i, e_i) if k < len(ops_a) and ops_a[k] == "match")
+                        c_score = round((matched / c_len) * 100)
+                    status = "good" if c_score >= 80 else ("warn" if c_score >= 45 else "bad")
+                    chunk_results.append({
+                        "text": str(ch.get("text", "")),
+                        "reading": " ".join(chunk_word_lists[idx]),
+                        "score": c_score,
+                        "status": status,
+                    })
+                best_res = {
+                    "score": score,
+                    "spoken_best": cand,
+                    "expected_reading": " ".join(exp_seq),
+                    "spoken_reading": " ".join(spk_seq),
+                    "chunks": chunk_results,
+                }
+
+    assert best_res is not None
+    verdict, tip = _verdict_for_score(best_res["score"])
+    return {
+        "score": best_res["score"],
+        "verdict": verdict,
+        "tip": tip,
+        "language": detected,
+        "spoken_best": best_res["spoken_best"],
+        "expected_reading": best_res["expected_reading"],
+        "spoken_reading": best_res["spoken_reading"],
+        "chunks": best_res["chunks"],
+    }
+
+

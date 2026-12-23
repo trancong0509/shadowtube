@@ -4877,3 +4877,486 @@ html[data-theme="dark"] .course-playlist-scroll::-webkit-scrollbar-thumb {
     font-size: 1.3rem;
   }
 }
+
+/* ===================== PRONUNCIATION CHECKER (SHADOWING) ===================== */
+.focus-chunk.pron-good {
+  border-bottom-color: #16a34a;
+  background: rgba(22, 163, 74, 0.08);
+}
+
+.focus-chunk.pron-warn {
+  border-bottom-color: #d97706;
+  background: rgba(217, 119, 6, 0.1);
+}
+
+.focus-chunk.pron-bad {
+  border-bottom-color: #dc2626;
+  background: rgba(220, 38, 38, 0.1);
+}
+
+html[data-theme="dark"] .focus-chunk.pron-good {
+  border-bottom-color: #22c55e;
+  background: rgba(34, 197, 94, 0.14);
+}
+
+html[data-theme="dark"] .focus-chunk.pron-warn {
+  border-bottom-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+html[data-theme="dark"] .focus-chunk.pron-bad {
+  border-bottom-color: #f87171;
+  background: rgba(248, 113, 113, 0.16);
+}
+
+.pron-panel {
+  width: 100%;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pron-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pron-action-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-pron-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.btn-pron-check:hover:not(:disabled) {
+  background: var(--primary-hover);
+  transform: translateY(-1px);
+}
+
+.btn-pron-check:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.btn-pron-check.listening {
+  background: #dc2626;
+  border-color: #dc2626;
+  box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  animation: pronPulse 1.3s infinite;
+}
+
+@keyframes pronPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 11px rgba(220, 38, 38, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0);
+  }
+}
+
+.pron-kbd {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.pron-lesson-summary {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.pron-sum-muted {
+  color: var(--text-muted);
+}
+
+.pron-sum-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-body);
+}
+
+.pron-sum-pill.good {
+  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+}
+
+.pron-sum-pill.mid {
+  border-color: rgba(37, 99, 235, 0.35);
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--primary);
+}
+
+.pron-sum-pill.warn {
+  border-color: rgba(217, 119, 6, 0.35);
+  background: rgba(217, 119, 6, 0.1);
+  color: #b45309;
+}
+
+.pron-sum-pill.bad {
+  border-color: rgba(220, 38, 38, 0.35);
+  background: rgba(220, 38, 38, 0.1);
+  color: #b91c1c;
+}
+
+html[data-theme="dark"] .pron-sum-pill.good {
+  color: #4ade80;
+}
+
+html[data-theme="dark"] .pron-sum-pill.warn {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .pron-sum-pill.bad {
+  color: #f87171;
+}
+
+.pron-live-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(220, 38, 38, 0.08);
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  color: var(--text-main);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.pron-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.pron-wave span {
+  width: 3px;
+  height: 8px;
+  border-radius: 99px;
+  background: #dc2626;
+  animation: pronWaveBar 0.85s ease-in-out infinite;
+}
+
+.pron-wave span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.pron-wave span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.pron-wave span:nth-child(4) {
+  animation-delay: 0.45s;
+}
+
+@keyframes pronWaveBar {
+  0%, 100% {
+    height: 6px;
+  }
+  50% {
+    height: 18px;
+  }
+}
+
+.pron-live-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.pron-result-card {
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pron-result-card[data-tier="good"] {
+  border-color: rgba(22, 163, 74, 0.35);
+}
+
+.pron-result-card[data-tier="mid"] {
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.pron-result-card[data-tier="warn"] {
+  border-color: rgba(217, 119, 6, 0.38);
+}
+
+.pron-result-card[data-tier="bad"] {
+  border-color: rgba(220, 38, 38, 0.38);
+}
+
+.pron-result-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.pron-ring-wrap {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pron-ring-svg {
+  width: 68px;
+  height: 68px;
+  transform: rotate(-90deg);
+}
+
+.pron-ring-bg {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 6;
+}
+
+.pron-ring-arc {
+  fill: none;
+  stroke: #2563eb;
+  stroke-width: 6;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.45s ease;
+}
+
+.pron-ring-wrap[data-tier="good"] .pron-ring-arc {
+  stroke: #16a34a;
+}
+
+.pron-ring-wrap[data-tier="mid"] .pron-ring-arc {
+  stroke: #2563eb;
+}
+
+.pron-ring-wrap[data-tier="warn"] .pron-ring-arc {
+  stroke: #d97706;
+}
+
+.pron-ring-wrap[data-tier="bad"] .pron-ring-arc {
+  stroke: #dc2626;
+}
+
+.pron-score-pct {
+  position: absolute;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.pron-result-info {
+  flex: 1;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+
+.pron-verdict-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pron-verdict {
+  font-size: 0.95rem;
+  color: var(--text-main);
+}
+
+.pron-best-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.pron-tip {
+  margin: 0;
+  font-size: 0.81rem;
+  color: var(--text-muted);
+}
+
+.pron-spoken-row {
+  font-size: 0.84rem;
+  color: var(--text-body);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pron-spoken-label {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.pron-spoken-text {
+  font-weight: 700;
+  font-family: "Noto Sans JP", "Be Vietnam Pro", sans-serif;
+}
+
+.pron-phonetic-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.pron-phon-item code {
+  font-family: "Noto Sans JP", monospace;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 1px 6px;
+  border-radius: 6px;
+  color: var(--text-body);
+}
+
+.pron-result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+}
+
+.pron-chunks-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pron-chunk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: "Noto Sans JP", "Be Vietnam Pro", sans-serif;
+}
+
+.pron-chunk-pill .pcp-pct {
+  font-size: 0.7rem;
+  font-weight: 800;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.pron-chunk-pill.good {
+  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(22, 163, 74, 0.1);
+  color: #15803d;
+}
+
+.pron-chunk-pill.warn {
+  border-color: rgba(217, 119, 6, 0.4);
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
+
+.pron-chunk-pill.bad {
+  border-color: rgba(220, 38, 38, 0.4);
+  background: rgba(220, 38, 38, 0.12);
+  color: #b91c1c;
+}
+
+html[data-theme="dark"] .pron-chunk-pill.good {
+  color: #4ade80;
+}
+
+html[data-theme="dark"] .pron-chunk-pill.warn {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .pron-chunk-pill.bad {
+  color: #f87171;
+}
+
+/* Transcript card compact pronunciation % badge */
+.pron-card-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pron-card-badge.good {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.pron-card-badge.warn {
+  background: rgba(217, 119, 6, 0.15);
+  color: #b45309;
+}
+
+.pron-card-badge.bad {
+  background: rgba(220, 38, 38, 0.15);
+  color: #b91c1c;
+}
+
+html[data-theme="dark"] .pron-card-badge.good {
+  color: #4ade80;
+}
+
+html[data-theme="dark"] .pron-card-badge.warn {
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .pron-card-badge.bad {
+  color: #f87171;
+}
