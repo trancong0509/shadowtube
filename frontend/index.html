@@ -30,7 +30,7 @@
     href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Noto+Sans+JP:wght@400;500;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=18" />
+  <link rel="stylesheet" href="/static/styles.css?v=19" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -87,6 +87,16 @@
             data-mode="shadowing"
           >
             Bắt chước phát âm
+          </button>
+          <button
+            id="btn-mode-speaking"
+            class="mode-tab"
+            role="tab"
+            aria-selected="false"
+            data-mode="speaking"
+            title="Video phát từng câu, tự dừng mở micro và chỉ chuyển câu tiếp khi bạn đọc đạt %"
+          >
+            🗣️ Nói từng câu
           </button>
           <button
             id="btn-mode-dictation"
@@ -294,6 +304,40 @@
 
             <!-- Sentence Pronunciation Checker Panel -->
             <div id="pronunciation-panel" class="pron-panel">
+              <!-- Guided Speak-to-Advance Banner (shown in 'Nói từng câu' mode) -->
+              <div id="speak-mode-banner" class="speak-mode-banner hidden" data-phase="idle">
+                <div class="speak-banner-top">
+                  <div class="speak-steps">
+                    <span class="speak-step" data-step="listen">① Nghe mẫu</span>
+                    <span class="speak-step-sep">→</span>
+                    <span class="speak-step" data-step="speak">② Nói câu</span>
+                    <span class="speak-step-sep">→</span>
+                    <span class="speak-step" data-step="pass">③ Đạt mốc → Câu tiếp</span>
+                  </div>
+                  <div class="speak-config-group">
+                    <label class="speak-threshold-label" for="speak-threshold-select">Mốc qua câu:</label>
+                    <select id="speak-threshold-select" class="speak-threshold-select" title="Điểm phát âm tối thiểu để tự động chuyển sang câu tiếp theo">
+                      <option value="50">≥ 50%</option>
+                      <option value="70" selected>≥ 70%</option>
+                      <option value="80">≥ 80%</option>
+                      <option value="90">≥ 90%</option>
+                    </select>
+                    <label class="speak-automic-toggle" title="Tự động bật micro ngay khi câu mẫu phát xong">
+                      <input id="chk-speak-automic" type="checkbox" checked />
+                      <span>Tự mở mic</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="speak-banner-status-row">
+                  <span id="speak-status-msg" class="speak-status-msg">🔊 Đang phát câu mẫu... nghe xong sẽ tự dừng để bạn đọc.</span>
+                  <div class="speak-banner-actions">
+                    <button id="btn-speak-replay-and-say" type="button" class="mini-pill-btn hidden">🔁 Nghe mẫu &amp; Đọc lại</button>
+                    <button id="btn-speak-cancel-next" type="button" class="mini-pill-btn hidden">⏸ Ở lại câu này</button>
+                    <button id="btn-speak-skip" type="button" class="mini-pill-btn" title="Bỏ qua câu này và chuyển sang câu tiếp theo">⏭ Bỏ qua</button>
+                  </div>
+                </div>
+              </div>
+
               <div class="pron-action-row">
                 <div class="pron-action-left">
                   <button id="btn-check-pron" type="button" class="btn-pron-check" title="Đọc câu hiện tại để chấm điểm phát âm (Phím tắt: S)">
@@ -303,6 +347,9 @@
                   </button>
                   <button id="btn-pron-listen" type="button" class="mini-pill-btn" title="Nghe lại câu mẫu để đọc theo (R)">
                     🔊 Nghe mẫu
+                  </button>
+                  <button id="btn-toggle-speak-mode" type="button" class="mini-pill-btn" title="Bật/tắt chế độ Nói từng câu (nói đạt % mới sang câu tiếp)">
+                    🗣️ Nói từng câu
                   </button>
                 </div>
                 <div id="pron-lesson-summary" class="pron-lesson-summary"></div>
@@ -706,6 +753,6 @@
 
   <!-- YouTube IFrame API -->
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/static/js/app.js?v=18"></script>
+  <script type="module" src="/static/js/app.js?v=19"></script>
 </body>
 </html>

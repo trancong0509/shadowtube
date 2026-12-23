@@ -14,7 +14,7 @@ const LS_DELETED_KEY = "shadowtube_deleted_ids_v1";
 
 const state = {
   view: "studio", // 'studio' | 'library'
-  mode: "shadowing", // 'shadowing' | 'dictation'
+  mode: "shadowing", // 'shadowing' | 'speaking' | 'dictation'
   lessons: [],
   lesson: null,
   activeIdx: 0,
@@ -43,6 +43,13 @@ const state = {
   seekGuardUntil: 0,
   inActiveSentence: false,
 
+  // Guided Speaking Mode ('Nói từng câu') state
+  speakPassThreshold: Number(localStorage.getItem("shadowtube_speak_threshold_v1") || 70),
+  speakAutoMic: localStorage.getItem("shadowtube_speak_automic_v1") !== "0",
+  speakPausedForIdx: -1,
+  speakPhase: "idle", // 'idle' | 'playing' | 'ready' | 'listening' | 'evaluating' | 'passed' | 'retry'
+  speakSessionPassed: new Set(),
+
   // Dictation state per lesson
   dictationSolved: new Set(),
   dictationRevealed: new Set(),
@@ -57,6 +64,8 @@ let courseStudio = null;
 let toastTimer = null;
 let videoRevealTimer = null;
 let ipadUnlockTimer = null;
+let speakAutoMicTimer = null;
+let speakAutoNextTimer = null;
 let activeLookupToken = 0;
 let currentPopoverWord = "";
 const IS_IOS_OR_IPAD = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -458,11 +467,15 @@ function openLesson(lesson) {
   state.lesson = lesson;
   state.activeIdx = 0;
   state.autoPausedForIdx = -1;
+  state.speakPausedForIdx = -1;
+  state.speakPhase = "idle";
+  state.speakSessionPassed = new Set();
   state.dictationSolved = new Set();
   state.dictationRevealed = new Set();
   state.filterFlaggedOnly = false;
   recorder.clearAll();
   stopPronunciationIfListening();
+  clearSpeakModeTimers();
 
   $("#btn-filter-flagged").classList.remove("active");
   $("#lesson-title").textContent = lesson.title || "YouTube Shadowing";
@@ -655,7 +668,7 @@ function renderFocusCard() {
   transEl.classList.toggle("hidden", !showTrans);
 
   // Bottom video subtitle overlay (matches reference screenshot: Vietnamese translation when Translation is ON)
-  if (state.mode === "shadowing" && showTrans && state.inActiveSentence) {
+  if ((state.mode === "shadowing" || state.mode === "speaking") && showTrans && state.inActiveSentence) {
     overlayText.textContent = s.translation;
     overlayEl.classList.remove("empty");
   } else {
@@ -694,9 +707,11 @@ function selectSentence(idx, seekAndPlay = true) {
   if (!sentences.length) return;
   const clamped = Math.max(0, Math.min(sentences.length - 1, idx));
   const changed = clamped !== state.activeIdx;
+  clearSpeakModeTimers();
   state.activeIdx = clamped;
   state.loopTargetIdx = clamped;
   state.autoPausedForIdx = -1;
+  state.speakPausedForIdx = -1;
   state.inActiveSentence = true;
 
   if (changed) {
@@ -705,8 +720,13 @@ function selectSentence(idx, seekAndPlay = true) {
     $("#dictation-feedback").classList.add("hidden");
   }
 
+  if (state.mode === "speaking") {
+    state.speakPhase = seekAndPlay ? "playing" : "ready";
+  }
+
   renderFocusCard();
   updateActiveTranscriptCard(true);
+  updateSpeakModeBanner();
 
   if (seekAndPlay) {
     const s = sentences[clamped];
@@ -721,17 +741,36 @@ function prevSentence() {
 }
 
 function nextSentence() {
+  if (state.mode === "speaking" && !state.speakSessionPassed.has(state.activeIdx)) {
+    const s = getActiveSentence();
+    showToast(
+      `🔒 Chế độ Nói từng câu: Đọc câu #${s?.index || state.activeIdx + 1} đạt ≥ ${state.speakPassThreshold}% để qua câu tiếp (hoặc bấm "Bỏ qua").`,
+      2600
+    );
+    const banner = $("#speak-mode-banner");
+    banner?.classList.remove("speak-shake");
+    void banner?.offsetWidth;
+    banner?.classList.add("speak-shake");
+    return;
+  }
   selectSentence(state.activeIdx + 1, true);
 }
 
 function replayCurrentSentence() {
   const s = getActiveSentence();
   if (!s) return;
+  clearSpeakModeTimers();
+  stopPronunciationIfListening();
   state.loopTargetIdx = state.activeIdx;
   state.autoPausedForIdx = -1;
+  state.speakPausedForIdx = -1;
+  if (state.mode === "speaking") {
+    state.speakPhase = "playing";
+  }
   state.seekGuardUntil = Date.now() + 900;
   state.inActiveSentence = true;
   renderFocusCard();
+  updateSpeakModeBanner();
   player.seekTo(s.start, true);
   showToast(`Phát lại câu #${s.index}`, 1100);
 }
@@ -775,6 +814,22 @@ function onPlayerTick(currentTime, duration, isPlaying) {
   }
 
   const active = sentences[state.activeIdx];
+
+  // 1.5) Guided Speaking Mode ('Nói từng câu'): play ONLY current sentence, pause at end, wait for speech >= threshold!
+  if (state.mode === "speaking") {
+    if (isPlaying && active && state.speakPausedForIdx !== state.activeIdx) {
+      const nextStart = sentences[state.activeIdx + 1]?.start;
+      const endAt = nextStart !== undefined ? Math.min(active.end, nextStart) : active.end;
+      const stopPoint = Math.max(active.start + 0.35, endAt - 0.06);
+      if (currentTime >= stopPoint) {
+        state.speakPausedForIdx = state.activeIdx;
+        player.pause();
+        onSpeakSentenceAudioEnded(state.activeIdx);
+      }
+    }
+    // Strictly lock on active sentence — never auto-drift to next/previous sentence in Speaking Mode
+    return;
+  }
 
   // 2) Auto-Pause after each sentence ('Tự ngắt câu')
   if (isPlaying && state.autoPause && active && state.autoPausedForIdx !== state.activeIdx) {
@@ -1027,14 +1082,42 @@ function setSpeed(spd) {
 
 function switchMode(mode) {
   stopPronunciationIfListening();
+  clearSpeakModeTimers();
   state.mode = mode;
   $$(".mode-tab").forEach((tab) => {
     const active = tab.dataset.mode === mode;
     tab.classList.toggle("active", active);
     tab.setAttribute("aria-selected", String(active));
   });
-  $("#shadowing-focus-card").classList.toggle("hidden", mode !== "shadowing");
+
+  const isSpeaking = mode === "speaking";
+  const showShadowCard = mode === "shadowing" || isSpeaking;
+  $("#shadowing-focus-card").classList.toggle("hidden", !showShadowCard);
   $("#dictation-focus-card").classList.toggle("hidden", mode !== "dictation");
+  $("#speak-mode-banner")?.classList.toggle("hidden", !isSpeaking);
+  $("#btn-toggle-speak-mode")?.classList.toggle("active", isSpeaking);
+
+  if (isSpeaking) {
+    // Turn off infinite loop so Speaking Mode pauses cleanly for voice check
+    if (state.loopSentence) {
+      state.loopSentence = false;
+      $("#btn-loop-sentence").classList.remove("active");
+    }
+    state.speakPausedForIdx = -1;
+    state.speakPhase = "playing";
+    renderFocusCard();
+    renderTranscriptList();
+    updateSpeakModeBanner();
+    const s = getActiveSentence();
+    if (s) {
+      state.seekGuardUntil = Date.now() + 900;
+      state.inActiveSentence = true;
+      player.seekTo(s.start, true);
+      showToast(`🗣️ Chế độ Nói từng câu: nghe câu #${s.index} xong rồi đọc đạt ≥ ${state.speakPassThreshold}% để qua câu tiếp!`, 2800);
+    }
+    return;
+  }
+
   renderFocusCard();
   renderTranscriptList();
   if (mode === "dictation") {
@@ -1394,7 +1477,85 @@ function updatePronunciationButtonUI(isListening, isEvaluating = false) {
   liveBar?.classList.toggle("hidden", !isListening && !isEvaluating);
 }
 
+function clearSpeakModeTimers() {
+  clearTimeout(speakAutoMicTimer);
+  clearTimeout(speakAutoNextTimer);
+  speakAutoMicTimer = null;
+  speakAutoNextTimer = null;
+}
+
+function updateSpeakModeBanner(customMsg = "") {
+  const banner = $("#speak-mode-banner");
+  if (!banner) return;
+  const isSpeaking = state.mode === "speaking";
+  banner.classList.toggle("hidden", !isSpeaking);
+  if (!isSpeaking) return;
+
+  const s = getActiveSentence();
+  const num = s ? s.index : state.activeIdx + 1;
+  const phase = state.speakPhase || "idle";
+  banner.dataset.phase = phase;
+
+  const stepListen = banner.querySelector('[data-step="listen"]');
+  const stepSpeak = banner.querySelector('[data-step="speak"]');
+  const stepPass = banner.querySelector('[data-step="pass"]');
+
+  stepListen?.classList.toggle("active", phase === "playing");
+  stepListen?.classList.toggle("done", ["ready", "listening", "evaluating", "passed", "retry"].includes(phase));
+  stepSpeak?.classList.toggle("active", ["ready", "listening", "evaluating", "retry"].includes(phase));
+  stepSpeak?.classList.toggle("done", phase === "passed");
+  stepPass?.classList.toggle("active", phase === "passed");
+  stepPass?.classList.toggle("done", phase === "passed");
+
+  const msgEl = $("#speak-status-msg");
+  const btnReplayAndSay = $("#btn-speak-replay-and-say");
+  const btnCancelNext = $("#btn-speak-cancel-next");
+  const btnSkip = $("#btn-speak-skip");
+
+  if (msgEl) {
+    if (customMsg) {
+      msgEl.textContent = customMsg;
+    } else if (phase === "playing") {
+      msgEl.textContent = `🔊 Đang phát câu #${num}... nghe xong sẽ tự dừng để bạn đọc (mốc ≥ ${state.speakPassThreshold}%).`;
+    } else if (phase === "ready") {
+      msgEl.textContent = `🎤 Đến lượt bạn đọc câu #${num}! Đạt ≥ ${state.speakPassThreshold}% sẽ tự động sang câu tiếp theo.`;
+    } else if (phase === "listening") {
+      msgEl.textContent = `🔴 Đang ghi nhận giọng đọc câu #${num}... nói xong ngừng 2 giây để tự chấm.`;
+    } else if (phase === "evaluating") {
+      msgEl.textContent = `⏳ Đang chấm điểm phát âm câu #${num}...`;
+    } else if (phase === "passed") {
+      msgEl.textContent = `✅ Xuất sắc! Đã qua câu #${num}, chuẩn bị chuyển sang câu tiếp theo...`;
+    } else if (phase === "retry") {
+      msgEl.textContent = `🔒 Chưa đạt mốc ${state.speakPassThreshold}% ở câu #${num} — Hãy đọc lại để mở khóa câu tiếp theo!`;
+    } else {
+      msgEl.textContent = `🗣️ Nhấn ▶ để nghe câu #${num} rồi đọc lại (đạt ≥ ${state.speakPassThreshold}% mới sang câu tiếp).`;
+    }
+  }
+
+  btnReplayAndSay?.classList.toggle("hidden", phase !== "retry" && phase !== "ready");
+  btnCancelNext?.classList.toggle("hidden", phase !== "passed" || !speakAutoNextTimer);
+  const isLast = state.activeIdx >= getSentences().length - 1;
+  btnSkip?.classList.toggle("hidden", isLast || phase === "passed");
+}
+
+function onSpeakSentenceAudioEnded(idx) {
+  if (state.mode !== "speaking" || state.activeIdx !== idx) return;
+  clearSpeakModeTimers();
+  state.speakPhase = "ready";
+  updateSpeakModeBanner();
+
+  if (state.speakAutoMic && PronunciationChecker.isSupported() && window.isSecureContext) {
+    speakAutoMicTimer = setTimeout(() => {
+      speakAutoMicTimer = null;
+      if (state.mode === "speaking" && state.activeIdx === idx && !pronChecker.isListening) {
+        handleTogglePronunciationCheck(true);
+      }
+    }, 280);
+  }
+}
+
 function stopPronunciationIfListening() {
+  clearSpeakModeTimers();
   if (pronChecker.isListening) {
     pronChecker.cancel();
     updatePronunciationButtonUI(false, false);
@@ -1481,8 +1642,8 @@ function renderPronunciationUI(result) {
     .join("");
 }
 
-function handleTogglePronunciationCheck() {
-  if (state.mode !== "shadowing") {
+function handleTogglePronunciationCheck(isAutoTriggered = false) {
+  if (state.mode === "dictation") {
     switchMode("shadowing");
   }
   const s = getActiveSentence();
@@ -1492,6 +1653,8 @@ function handleTogglePronunciationCheck() {
     pronChecker.stopAndEvaluate();
     return;
   }
+
+  clearSpeakModeTimers();
 
   // Stop voice recorder if active and pause video so YouTube audio doesn't leak into the mic
   if (recorder.isRecording) {
@@ -1503,13 +1666,17 @@ function handleTogglePronunciationCheck() {
   const targetIdx = state.activeIdx;
   const lessonId = state.lesson.id;
 
-  pronChecker.start({
+  const started = pronChecker.start({
     lessonId,
     sentenceIdx: targetIdx,
     sentence: s,
     language: state.lesson.language || "ja",
     onStart: () => {
       updatePronunciationButtonUI(true, false);
+      if (state.mode === "speaking") {
+        state.speakPhase = "listening";
+        updateSpeakModeBanner();
+      }
       const liveText = $("#pron-live-text");
       if (liveText) liveText.textContent = `Đang lắng nghe câu #${s.index}... Hãy đọc to rõ (tự chấm sau khi ngừng nói)`;
     },
@@ -1521,22 +1688,68 @@ function handleTogglePronunciationCheck() {
     },
     onEvaluating: (spoken) => {
       updatePronunciationButtonUI(false, true);
+      if (state.mode === "speaking") {
+        state.speakPhase = "evaluating";
+        updateSpeakModeBanner();
+      }
       const liveText = $("#pron-live-text");
       if (liveText) liveText.textContent = `Đang chấm điểm ngữ âm: “${spoken}”...`;
     },
     onResult: (saved) => {
       updatePronunciationButtonUI(false, false);
-      if (state.lesson?.id === lessonId && state.activeIdx === targetIdx) {
+      const stillHere = state.lesson?.id === lessonId && state.activeIdx === targetIdx;
+      if (stillHere) {
         renderFocusCard();
       }
       renderTranscriptList();
-      showToast(`🎤 Kết quả câu #${s.index}: ${saved.score}%`, 2200);
+
+      if (state.mode === "speaking" && stillHere) {
+        const threshold = state.speakPassThreshold;
+        const sentences = getSentences();
+        if (saved.score >= threshold) {
+          state.speakSessionPassed.add(targetIdx);
+          state.speakPhase = "passed";
+          if (targetIdx < sentences.length - 1) {
+            speakAutoNextTimer = setTimeout(() => {
+              speakAutoNextTimer = null;
+              if (state.mode === "speaking" && state.activeIdx === targetIdx) {
+                selectSentence(targetIdx + 1, true);
+              }
+            }, 1350);
+            updateSpeakModeBanner(`✅ Đạt ${saved.score}% (≥ ${threshold}%)! Đang chuyển sang câu #${targetIdx + 2}...`);
+            showToast(`🎉 Đạt ${saved.score}% — Tự động sang câu #${targetIdx + 2}!`, 1800);
+          } else {
+            const stats = pronChecker.getLessonStats(lessonId, sentences.length);
+            updateSpeakModeBanner(`🏆 Chúc mừng! Bạn đã nói xong toàn bộ ${sentences.length} câu (TB ${stats.avg}%).`);
+            showToast(`🏆 Hoàn thành bài Nói từng câu! Điểm TB: ${stats.avg}%`, 3200);
+          }
+        } else {
+          state.speakPhase = "retry";
+          updateSpeakModeBanner(`🔒 Đạt ${saved.score}% (cần ≥ ${threshold}%) — Đọc lại câu #${s.index} để qua câu tiếp!`);
+          showToast(`🔒 Đạt ${saved.score}% (chưa đạt mốc ${threshold}%) — Thử đọc lại câu #${s.index} nhé!`, 2400);
+        }
+      } else {
+        showToast(`🎤 Kết quả câu #${s.index}: ${saved.score}%`, 2200);
+      }
     },
     onError: (msg) => {
       updatePronunciationButtonUI(false, false);
+      if (state.mode === "speaking") {
+        state.speakPhase = "ready";
+        if (isAutoTriggered) {
+          updateSpeakModeBanner(`🎤 Bấm nút "Check phát âm" (hoặc phím S) để bắt đầu đọc câu #${s.index} (mốc ≥ ${state.speakPassThreshold}%).`);
+          return;
+        }
+        updateSpeakModeBanner(`⚠️ ${msg}`);
+      }
       showToast(msg, 3800);
     },
   });
+
+  if (!started && isAutoTriggered && state.mode === "speaking") {
+    state.speakPhase = "ready";
+    updateSpeakModeBanner(`🎤 Bấm nút "Check phát âm" (hoặc phím S) để bắt đầu đọc câu #${s.index} (mốc ≥ ${state.speakPassThreshold}%).`);
+  }
 }
 
 // ===================== VOICE RECORDING =====================
@@ -1624,6 +1837,15 @@ function bindEvents() {
   // Playback controls
   const triggerPlayPause = () => {
     const wasPlaying = state.isPlaying;
+    if (state.mode === "speaking" && !wasPlaying) {
+      // In Guided Speaking Mode, pressing Play while paused at sentence end replays the CURRENT sentence (never skips!)
+      if (state.speakPausedForIdx === state.activeIdx) {
+        replayCurrentSentence();
+        return;
+      }
+      state.speakPhase = "playing";
+      updateSpeakModeBanner();
+    }
     if (state.autoPausedForIdx === state.activeIdx) {
       state.autoPausedForIdx = -1;
       // If user hit play after auto-pause at sentence end, advance smoothly to next sentence
@@ -1665,12 +1887,47 @@ function bindEvents() {
   $("#btn-next").addEventListener("click", nextSentence);
   $("#btn-loop-sentence").addEventListener("click", toggleLoopSentence);
   $("#btn-record-voice").addEventListener("click", handleToggleRecording);
-  $("#btn-check-pron").addEventListener("click", handleTogglePronunciationCheck);
+  $("#btn-check-pron").addEventListener("click", () => handleTogglePronunciationCheck(false));
   $("#btn-pron-listen").addEventListener("click", () => {
     stopPronunciationIfListening();
     replayCurrentSentence();
   });
-  $("#btn-pron-retry").addEventListener("click", handleTogglePronunciationCheck);
+  $("#btn-toggle-speak-mode").addEventListener("click", () => {
+    switchMode(state.mode === "speaking" ? "shadowing" : "speaking");
+  });
+  $("#speak-threshold-select")?.addEventListener("change", (e) => {
+    state.speakPassThreshold = Number(e.target.value) || 70;
+    try {
+      localStorage.setItem("shadowtube_speak_threshold_v1", String(state.speakPassThreshold));
+    } catch {
+      // Ignore
+    }
+    updateSpeakModeBanner();
+    showToast(`Mốc qua câu đặt thành ≥ ${state.speakPassThreshold}%`, 1400);
+  });
+  $("#chk-speak-automic")?.addEventListener("change", (e) => {
+    state.speakAutoMic = e.target.checked;
+    try {
+      localStorage.setItem("shadowtube_speak_automic_v1", state.speakAutoMic ? "1" : "0");
+    } catch {
+      // Ignore
+    }
+  });
+  $("#btn-speak-replay-and-say")?.addEventListener("click", () => {
+    replayCurrentSentence();
+  });
+  $("#btn-speak-cancel-next")?.addEventListener("click", () => {
+    clearSpeakModeTimers();
+    state.speakPhase = "ready";
+    updateSpeakModeBanner(`⏸ Đã ở lại câu #${getActiveSentence()?.index || state.activeIdx + 1}. Bấm Check phát âm để đọc thêm hoặc bấm ▶ để nghe lại.`);
+  });
+  $("#btn-speak-skip")?.addEventListener("click", () => {
+    clearSpeakModeTimers();
+    stopPronunciationIfListening();
+    state.speakSessionPassed.add(state.activeIdx);
+    selectSentence(state.activeIdx + 1, true);
+  });
+  $("#btn-pron-retry").addEventListener("click", () => handleTogglePronunciationCheck(false));
   $("#btn-pron-clear").addEventListener("click", () => {
     if (!state.lesson) return;
     pronChecker.clearResult(state.lesson.id, state.activeIdx);
@@ -1730,6 +1987,7 @@ function bindEvents() {
     const target = ratio * (state.duration || 0);
     state.seekGuardUntil = Date.now() + 500;
     state.autoPausedForIdx = -1;
+    state.speakPausedForIdx = -1;
     // If user manually scrubs while loop is on, turn loop off so scrubbing feels natural
     if (state.loopSentence) {
       state.loopSentence = false;
@@ -1784,7 +2042,7 @@ function bindEvents() {
     const idx = Number(card.dataset.idx);
     // If clicking a word chip inside the already-active sentence, translate it immediately!
     const phraseChip = e.target.closest(".phrase-chip");
-    if (phraseChip && idx === state.activeIdx && state.mode === "shadowing") {
+    if (phraseChip && idx === state.activeIdx && (state.mode === "shadowing" || state.mode === "speaking")) {
       e.stopPropagation();
       showWordPopover(phraseChip.dataset.text, phraseChip.dataset.reading);
       return;
@@ -2068,7 +2326,7 @@ function bindEvents() {
       toggleHideVideo();
     } else if (k === "s") {
       e.preventDefault();
-      handleTogglePronunciationCheck();
+      handleTogglePronunciationCheck(false);
     } else if (k === "g") {
       e.preventDefault();
       handleToggleRecording();
@@ -2108,6 +2366,10 @@ async function init() {
   kanjiStudio = new KanjiStudio($("#kanji-view"), showToast);
   courseStudio = new LocalCourseStudio($("#course-view"), showToast);
   bindEvents();
+  const thrSel = $("#speak-threshold-select");
+  if (thrSel) thrSel.value = String(state.speakPassThreshold);
+  const autoMicChk = $("#chk-speak-automic");
+  if (autoMicChk) autoMicChk.checked = state.speakAutoMic;
   try {
     applyTheme(localStorage.getItem("shadowtube_theme") === "dark", false);
   } catch {

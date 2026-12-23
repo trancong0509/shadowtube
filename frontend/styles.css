@@ -5360,3 +5360,161 @@ html[data-theme="dark"] .pron-card-badge.warn {
 html[data-theme="dark"] .pron-card-badge.bad {
   color: #f87171;
 }
+
+/* ===================== GUIDED SPEAKING MODE ('NÓI TỪNG CÂU') ===================== */
+#btn-toggle-speak-mode.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.speak-mode-banner {
+  width: 100%;
+  border-radius: 12px;
+  padding: 11px 14px;
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  background: rgba(37, 99, 235, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.speak-mode-banner[data-phase="listening"] {
+  border-color: rgba(220, 38, 38, 0.42);
+  background: rgba(220, 38, 38, 0.07);
+}
+
+.speak-mode-banner[data-phase="passed"] {
+  border-color: rgba(22, 163, 74, 0.45);
+  background: rgba(22, 163, 74, 0.1);
+}
+
+.speak-mode-banner[data-phase="retry"] {
+  border-color: rgba(217, 119, 6, 0.45);
+  background: rgba(217, 119, 6, 0.1);
+}
+
+.speak-mode-banner.speak-shake {
+  animation: speakShake 0.36s ease;
+}
+
+@keyframes speakShake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-5px);
+  }
+  75% {
+    transform: translateX(5px);
+  }
+}
+
+.speak-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.speak-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.speak-step {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.speak-step.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.speak-step.done {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: rgba(22, 163, 74, 0.38);
+  color: #15803d;
+}
+
+html[data-theme="dark"] .speak-step.done {
+  color: #4ade80;
+}
+
+.speak-step-sep {
+  color: var(--text-muted);
+}
+
+.speak-config-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.speak-threshold-label {
+  color: var(--text-muted);
+}
+
+.speak-threshold-select {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 0.77rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.speak-automic-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--text-body);
+  user-select: none;
+}
+
+.speak-automic-toggle input {
+  accent-color: var(--primary);
+}
+
+.speak-banner-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.speak-status-msg {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-main);
+  flex: 1;
+  min-width: 180px;
+  text-align: left;
+}
+
+.speak-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
