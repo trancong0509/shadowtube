@@ -3,7 +3,7 @@ import { evaluateDictation, generateNextHint } from "./dictation.js?v=13";
 import { VoiceRecorder } from "./recorder.js?v=13";
 import { KanjiStudio } from "./kanji.js?v=13";
 import { LocalCourseStudio } from "./course.js?v=17";
-import { PronunciationChecker } from "./pronunciation.js?v=18";
+import { PronunciationChecker } from "./pronunciation.js?v=20";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -1737,7 +1737,7 @@ function handleTogglePronunciationCheck(isAutoTriggered = false) {
       if (state.mode === "speaking") {
         state.speakPhase = "ready";
         if (isAutoTriggered) {
-          updateSpeakModeBanner(`🎤 Bấm nút "Check phát âm" (hoặc phím S) để bắt đầu đọc câu #${s.index} (mốc ≥ ${state.speakPassThreshold}%).`);
+          updateSpeakModeBanner(`🎤 Bấm nút "Check phát âm" (hoặc nhấn phím R) để bắt đầu đọc câu #${s.index} (mốc ≥ ${state.speakPassThreshold}%).`);
           return;
         }
         updateSpeakModeBanner(`⚠️ ${msg}`);
@@ -1748,7 +1748,7 @@ function handleTogglePronunciationCheck(isAutoTriggered = false) {
 
   if (!started && isAutoTriggered && state.mode === "speaking") {
     state.speakPhase = "ready";
-    updateSpeakModeBanner(`🎤 Bấm nút "Check phát âm" (hoặc phím S) để bắt đầu đọc câu #${s.index} (mốc ≥ ${state.speakPassThreshold}%).`);
+    updateSpeakModeBanner(`🎤 Bấm nút "Check phát âm" (hoặc nhấn phím R) để bắt đầu đọc câu #${s.index} (mốc ≥ ${state.speakPassThreshold}%).`);
   }
 }
 
@@ -2307,6 +2307,13 @@ function bindEvents() {
       e.preventDefault();
       nextSentence();
     } else if (k === "r") {
+      e.preventDefault();
+      if (state.mode === "dictation") {
+        replayCurrentSentence();
+      } else {
+        handleTogglePronunciationCheck(false);
+      }
+    } else if (k === "e") {
       e.preventDefault();
       replayCurrentSentence();
     } else if (k === "l") {

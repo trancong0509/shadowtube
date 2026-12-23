@@ -227,7 +227,7 @@
               <button id="btn-prev" class="circle-btn" title="Câu trước (←)">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
               </button>
-              <button id="btn-loop-sentence" class="circle-btn" title="Lặp vô hạn câu hiện tại (L) · Nhấn R để nghe lại 1 lần">
+              <button id="btn-loop-sentence" class="circle-btn" title="Lặp vô hạn câu hiện tại (L) · Nhấn E để nghe lại 1 lần">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
               </button>
               <button id="btn-play-pause" class="circle-btn circle-btn-primary" title="Phát / Tạm dừng (Space)">
@@ -340,12 +340,12 @@
 
               <div class="pron-action-row">
                 <div class="pron-action-left">
-                  <button id="btn-check-pron" type="button" class="btn-pron-check" title="Đọc câu hiện tại để chấm điểm phát âm (Phím tắt: S)">
+                  <button id="btn-check-pron" type="button" class="btn-pron-check" title="Đọc / Đọc lại câu hiện tại để chấm điểm phát âm (Phím tắt: R)">
                     <span class="pron-mic-dot" aria-hidden="true">🎤</span>
                     <span id="btn-check-pron-label">Check phát âm</span>
-                    <kbd class="pron-kbd">S</kbd>
+                    <kbd class="pron-kbd">R</kbd>
                   </button>
-                  <button id="btn-pron-listen" type="button" class="mini-pill-btn" title="Nghe lại câu mẫu để đọc theo (R)">
+                  <button id="btn-pron-listen" type="button" class="mini-pill-btn" title="Nghe lại câu mẫu để đọc theo (E)">
                     🔊 Nghe mẫu
                   </button>
                   <button id="btn-toggle-speak-mode" type="button" class="mini-pill-btn" title="Bật/tắt chế độ Nói từng câu (nói đạt % mới sang câu tiếp)">
@@ -391,7 +391,7 @@
                   </div>
 
                   <div class="pron-result-actions">
-                    <button id="btn-pron-retry" type="button" class="mini-pill-btn" title="Đọc lại câu này">🔁 Đọc lại</button>
+                    <button id="btn-pron-retry" type="button" class="mini-pill-btn" title="Đọc lại câu này (Phím tắt: R)">🔁 Đọc lại (R)</button>
                     <button id="btn-pron-clear" type="button" class="icon-mini-btn" title="Xóa kết quả câu này">×</button>
                   </div>
                 </div>
@@ -687,13 +687,13 @@
           <div class="shortcut-item"><kbd>Space</kbd><span>Phát / Tạm dừng video</span></div>
           <div class="shortcut-item"><kbd>←</kbd> / <kbd>A</kbd><span>Quay lại câu trước</span></div>
           <div class="shortcut-item"><kbd>→</kbd> / <kbd>D</kbd><span>Chuyển sang câu tiếp theo</span></div>
-          <div class="shortcut-item"><kbd>R</kbd><span>Phát lại câu hiện tại từ đầu</span></div>
+          <div class="shortcut-item"><kbd>R</kbd><span>Đọc lại / Check phát âm câu hiện tại (%)</span></div>
+          <div class="shortcut-item"><kbd>E</kbd><span>Nghe lại câu mẫu hiện tại từ đầu</span></div>
           <div class="shortcut-item"><kbd>L</kbd><span>Bật / Tắt lặp vô hạn 1 câu</span></div>
           <div class="shortcut-item"><kbd>P</kbd><span>Bật / Tắt Tự ngắt câu</span></div>
           <div class="shortcut-item"><kbd>F</kbd><span>Bật / Tắt Furigana</span></div>
           <div class="shortcut-item"><kbd>T</kbd><span>Bật / Tắt Bản dịch tiếng Việt</span></div>
           <div class="shortcut-item"><kbd>V</kbd><span>Ẩn / Hiện khung video</span></div>
-          <div class="shortcut-item"><kbd>S</kbd><span>Check phát âm câu hiện tại (%)</span></div>
           <div class="shortcut-item"><kbd>G</kbd><span>Bắt đầu / Dừng thu âm giọng nói</span></div>
           <div class="shortcut-item"><kbd>M</kbd><span>Tắt / Bật âm thanh</span></div>
           <div class="shortcut-item"><kbd>N</kbd><span>Chuyển Nền tối / Nền sáng</span></div>
@@ -753,6 +753,6 @@
 
   <!-- YouTube IFrame API -->
   <script src="https://www.youtube.com/iframe_api"></script>
-  <script type="module" src="/static/js/app.js?v=19"></script>
+  <script type="module" src="/static/js/app.js?v=20"></script>
 </body>
 </html>

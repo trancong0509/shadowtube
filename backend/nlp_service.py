@@ -602,7 +602,7 @@ def _verdict_for_score(score: int) -> tuple[str, str]:
     if score >= 75:
         return "👍 Khá chuẩn!", "Hầu hết các cụm đã đúng, thử luyện lại vài cụm màu cam/đỏ nhé."
     if score >= 50:
-        return "🎯 Gần được rồi!", "Nghe lại câu mẫu (R) rồi đọc chậm, rõ từng cụm một."
+        return "🎯 Gần được rồi!", "Nghe lại câu mẫu (E) rồi nhấn R đọc chậm, rõ từng cụm một."
     return "🔁 Cần luyện thêm", "Hãy bấm Nghe mẫu (hoặc giảm tốc độ 0.75x) và thử đọc lại từng phần."
 
 

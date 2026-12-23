@@ -91,7 +91,7 @@ function verdictForScore(score) {
   if (score >= 50) {
     return {
       verdict: "🎯 Gần được rồi!",
-      tip: "Nghe lại câu mẫu (R) rồi đọc chậm, rõ từng cụm một.",
+      tip: "Nghe lại câu mẫu (E) rồi bấm R để đọc lại từng cụm rõ hơn.",
     };
   }
   return {
