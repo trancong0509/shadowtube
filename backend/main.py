@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 import qrcode
 import qrcode.image.svg
 
-from backend.local_course import build_course_tree, stream_local_course_file
+from backend.local_course import build_course_tree, stream_local_course_blob, stream_local_course_file
 from backend.nlp_service import detect_language, lookup_word_vi, tokenize_sentence, translate_texts_to_vi
 from backend.storage import (
     delete_lesson,
@@ -229,8 +229,13 @@ def api_local_course_tree() -> dict[str, Any]:
 
 
 @app.get("/api/local-course/stream")
-def api_local_course_stream(path: str, request: Request):
-    return stream_local_course_file(path, request)
+def api_local_course_stream(path: str, request: Request, download: bool = False):
+    return stream_local_course_file(path, request, download=download)
+
+
+@app.get("/api/local-course/blob")
+def api_local_course_blob(k: str):
+    return stream_local_course_blob(k)
 
 
 @app.get("/api/lessons")

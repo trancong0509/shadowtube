@@ -1,8 +1,10 @@
+import base64
 import mimetypes
 import os
 import re
 from pathlib import Path
 from typing import Any, Iterator
+from urllib.parse import quote
 
 from fastapi import HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -179,7 +181,7 @@ def _resolve_safe_file(rel_path: str) -> Path:
     return candidate
 
 
-def stream_local_course_file(rel_path: str, request: Request) -> StreamingResponse:
+def stream_local_course_file(rel_path: str, request: Request, download: bool = False) -> StreamingResponse:
     file_path = _resolve_safe_file(rel_path)
     file_size = file_path.stat().st_size
     ext = file_path.suffix.lower()
@@ -223,13 +225,50 @@ def stream_local_course_file(rel_path: str, request: Request) -> StreamingRespon
                 remaining -= len(chunk)
                 yield chunk
 
+    disp = (
+        f"attachment; filename*=UTF-8''{quote(file_path.name)}"
+        if download
+        else "inline"
+    )
     headers = {
         "Accept-Ranges": "bytes",
         "Content-Length": str(content_length),
-        "Content-Disposition": "inline",
+        "Content-Disposition": disp,
         "Cache-Control": "private, max-age=3600",
     }
     if status_code == 206:
         headers["Content-Range"] = f"bytes {start}-{end}/{file_size}"
 
     return StreamingResponse(file_iterator(), status_code=status_code, media_type=content_type, headers=headers)
+
+
+def stream_local_course_blob(encoded_key: str) -> StreamingResponse:
+    """Serve raw file bytes via opaque base64url key + octet-stream so IDM/browsers never hijack PDF inline viewing."""
+    raw_k = (encoded_key or "").strip()
+    if not raw_k:
+        raise HTTPException(status_code=400, detail="Thiếu khóa tệp.")
+    try:
+        padded = raw_k + "=" * (-len(raw_k) % 4)
+        rel_path = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except Exception as e:
+        raise HTTPException(status_code=400, detail="Khóa tệp không hợp lệ.") from e
+
+    file_path = _resolve_safe_file(rel_path)
+    file_size = file_path.stat().st_size
+    chunk_size = 512 * 1024
+
+    def file_iterator() -> Iterator[bytes]:
+        with open(file_path, "rb") as f:
+            while True:
+                chunk = f.read(chunk_size)
+                if not chunk:
+                    break
+                yield chunk
+
+    headers = {
+        "Content-Length": str(file_size),
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+    }
+    return StreamingResponse(file_iterator(), status_code=200, media_type="application/octet-stream", headers=headers)

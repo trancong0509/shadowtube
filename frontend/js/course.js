@@ -7,6 +7,8 @@
  *     -> Works directly even when opened on Vercel (https://shadowtube-plum.vercel.app) on PC Chrome/Edge!
  */
 
+import { InlinePdfViewer } from "./pdfViewer.js?v=17";
+
 const LS_WATCHED = "shadowtube_course_watched_v1";
 const LS_POSITIONS = "shadowtube_course_pos_v1";
 const LS_NOTES = "shadowtube_course_notes_v1";
@@ -43,6 +45,13 @@ function escapeHtml(str) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+function encodePathBase64Url(str) {
+  const bytes = new TextEncoder().encode(String(str || ""));
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 function stripAccents(str) {
@@ -220,6 +229,8 @@ export class LocalCourseStudio {
     this.localFileMap = new Map(); // relPath -> File | FileSystemFileHandle
     this.savedHandle = null;
     this.activeBlobUrl = null;
+    this.pdfViewer = null;
+    this.pdfAbort = null;
 
     this.watched = new Set(loadJson(LS_WATCHED, []));
     this.positions = loadJson(LS_POSITIONS, {});
@@ -414,6 +425,21 @@ export class LocalCourseStudio {
     this.showToast(`Đã nạp trực tiếp ${records.length} tệp từ "${rootName}"!`, 2400);
   }
 
+  destroyPdfViewer() {
+    if (this.pdfAbort) {
+      try {
+        this.pdfAbort.abort();
+      } catch {
+        // Ignore
+      }
+      this.pdfAbort = null;
+    }
+    if (this.pdfViewer) {
+      this.pdfViewer.destroy();
+      this.pdfViewer = null;
+    }
+  }
+
   async resolveMediaUrl(item) {
     if (this.activeBlobUrl) {
       URL.revokeObjectURL(this.activeBlobUrl);
@@ -425,13 +451,53 @@ export class LocalCourseStudio {
     const stored = this.localFileMap.get(item.path);
     if (!stored) return "";
     const file = typeof stored.getFile === "function" ? await stored.getFile() : stored;
-    this.activeBlobUrl = URL.createObjectURL(file);
+    const blob = item.type === "pdf" ? new Blob([file], { type: "application/pdf" }) : file;
+    this.activeBlobUrl = URL.createObjectURL(blob);
     return this.activeBlobUrl;
+  }
+
+  async resolvePdfBytes(item, signal) {
+    if (this.source === "server") {
+      const key = encodePathBase64Url(item.path);
+      const res = await fetch(`/api/local-course/blob?k=${encodeURIComponent(key)}`, { signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    }
+    const stored = this.localFileMap.get(item.path);
+    if (!stored) throw new Error("Không tìm thấy tệp PDF trong thư mục đã chọn.");
+    const file = typeof stored.getFile === "function" ? await stored.getFile() : stored;
+    return new Uint8Array(await file.arrayBuffer());
+  }
+
+  async triggerPdfDownload(item) {
+    if (!item) return;
+    if (this.source === "server") {
+      const a = document.createElement("a");
+      a.href = `/api/local-course/stream?path=${encodeURIComponent(item.path)}&download=1`;
+      a.download = item.filename || `${item.name}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
+    const stored = this.localFileMap.get(item.path);
+    if (!stored) return;
+    const file = typeof stored.getFile === "function" ? await stored.getFile() : stored;
+    const url = URL.createObjectURL(new Blob([file], { type: "application/pdf" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = item.filename || `${item.name}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
   async loadActiveMedia(autoPlay = false) {
     const item = this.getActiveItem();
     if (!item) return;
+
+    this.destroyPdfViewer();
 
     try {
       localStorage.setItem(LS_LAST_ITEM, item.path);
@@ -439,10 +505,9 @@ export class LocalCourseStudio {
       // Ignore storage error
     }
 
-    const url = await this.resolveMediaUrl(item);
-    if (!url) return;
-
     if (item.type === "video") {
+      const url = await this.resolveMediaUrl(item);
+      if (!url) return;
       const videoEl = this.root.querySelector("#course-video-el");
       if (!videoEl) return;
       videoEl.src = url;
@@ -456,10 +521,23 @@ export class LocalCourseStudio {
         if (autoPlay) videoEl.play().catch(() => {});
       };
     } else {
-      const pdfFrame = this.root.querySelector("#course-pdf-frame");
-      const pdfOpenLink = this.root.querySelector("#btn-course-open-pdf");
-      if (pdfFrame) pdfFrame.src = url;
-      if (pdfOpenLink) pdfOpenLink.href = url;
+      const stageEl = this.root.querySelector("#course-pdf-stage");
+      if (!stageEl) return;
+      const viewer = new InlinePdfViewer(stageEl);
+      this.pdfViewer = viewer;
+      viewer.renderShell(item.name, "⏳ Đang tải nội dung PDF...");
+
+      const controller = new AbortController();
+      this.pdfAbort = controller;
+      try {
+        const bytes = await this.resolvePdfBytes(item, controller.signal);
+        if (this.pdfViewer !== viewer) return;
+        await viewer.load(bytes, item.name);
+      } catch (err) {
+        if (err?.name === "AbortError" || this.pdfViewer !== viewer) return;
+        console.error("Failed to load PDF bytes:", err);
+        viewer.showError(`Không thể đọc file PDF (${err?.message || "lỗi kết nối"}).`);
+      }
     }
   }
 
@@ -689,15 +767,16 @@ export class LocalCourseStudio {
         </div>
       `
         : `
-        <div class="course-pdf-stage">
-          <iframe id="course-pdf-frame" class="course-pdf-frame" title="${escapeHtml(active?.name || "PDF")}"></iframe>
-        </div>
+        <div id="course-pdf-stage" class="course-pdf-stage"></div>
         <div class="course-player-toolbar">
           <div class="course-tb-group">
             <button id="btn-c-prev" class="mini-pill-btn" ${activeIdx <= 0 ? "disabled" : ""}>⏮ Bài trước</button>
             <button id="btn-c-next" class="mini-pill-btn" ${activeIdx >= total - 1 ? "disabled" : ""}>⏭ Bài sau</button>
           </div>
-          <a id="btn-course-open-pdf" class="btn-secondary" href="#" target="_blank" rel="noopener" style="text-decoration:none;padding:7px 13px;font-size:0.82rem;">↗ Mở PDF toàn màn hình</a>
+          <div class="course-tb-group">
+            <button id="btn-course-pdf-fs" type="button" class="mini-pill-btn">⛶ Đọc toàn màn hình</button>
+            <button id="btn-course-download-pdf" type="button" class="mini-pill-btn">⬇ Tải PDF</button>
+          </div>
         </div>
       `;
 
@@ -870,6 +949,12 @@ export class LocalCourseStudio {
     });
     this.root.querySelector("#btn-c-next")?.addEventListener("click", () => {
       if (activeIdx < this.flatItems.length - 1) this.selectItem(this.flatItems[activeIdx + 1].path, true);
+    });
+    this.root.querySelector("#btn-course-pdf-fs")?.addEventListener("click", () => {
+      this.pdfViewer?.toggleFullscreen();
+    });
+    this.root.querySelector("#btn-course-download-pdf")?.addEventListener("click", () => {
+      this.triggerPdfDownload(active);
     });
 
     this.root.querySelectorAll("[data-c-speed]").forEach((btn) => {
