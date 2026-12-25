@@ -1,9 +1,11 @@
 import { YouTubePlayerController } from "./youtubePlayer.js?v=13";
 import { evaluateDictation, generateNextHint } from "./dictation.js?v=13";
 import { VoiceRecorder } from "./recorder.js?v=13";
-import { KanjiStudio } from "./kanji.js?v=13";
+import { KanjiStudio } from "./kanji.js?v=21";
 import { LocalCourseStudio } from "./course.js?v=17";
 import { PronunciationChecker } from "./pronunciation.js?v=20";
+import { VocabStudio } from "./vocabStudio.js?v=21";
+import { GrammarStudio } from "./grammarStudio.js?v=21";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -60,6 +62,8 @@ const pronChecker = new PronunciationChecker();
 const lookupCache = new Map();
 let player = null;
 let kanjiStudio = null;
+let vocabStudio = null;
+let grammarStudio = null;
 let courseStudio = null;
 let toastTimer = null;
 let videoRevealTimer = null;
@@ -170,6 +174,9 @@ function showView(viewName) {
   if (viewName !== "kanji") {
     kanjiStudio?.pauseClock?.();
   }
+  if (viewName !== "vocab") {
+    vocabStudio?.pauseAudio?.();
+  }
   if (viewName !== "course") {
     courseStudio?.pauseMedia?.();
   }
@@ -177,6 +184,8 @@ function showView(viewName) {
   $("#studio-view").classList.toggle("hidden", viewName !== "studio");
   $("#library-view").classList.toggle("hidden", viewName !== "library");
   $("#kanji-view").classList.toggle("hidden", viewName !== "kanji");
+  $("#vocab-view").classList.toggle("hidden", viewName !== "vocab");
+  $("#grammar-view").classList.toggle("hidden", viewName !== "grammar");
   $("#course-view").classList.toggle("hidden", viewName !== "course");
 
   if (viewName === "library") {
@@ -184,6 +193,10 @@ function showView(viewName) {
     refreshLibraryList();
   } else if (viewName === "kanji") {
     kanjiStudio?.init();
+  } else if (viewName === "vocab") {
+    vocabStudio?.init();
+  } else if (viewName === "grammar") {
+    grammarStudio?.init();
   } else if (viewName === "course") {
     courseStudio?.init();
   }
@@ -2027,6 +2040,25 @@ function bindEvents() {
   $("#wp-speak").addEventListener("click", () => {
     speakWord(currentPopoverWord, state.lesson?.language || "ja");
   });
+  $("#wp-save-vocab")?.addEventListener("click", () => {
+    if (!currentPopoverWord || !vocabStudio) return;
+    const rawRead = ($("#wp-reading")?.textContent || "").split("·")[0]?.trim() || "";
+    const meaning = ($("#wp-meaning")?.textContent || "").trim();
+    const s = getActiveSentence();
+    const added = vocabStudio.addCustomWord({
+      word: currentPopoverWord,
+      reading: rawRead,
+      meaning: meaning && !meaning.startsWith("Đang dịch") ? meaning : "",
+      example: s?.text || "",
+      exampleVi: s?.translation || "",
+    });
+    showToast(
+      added
+        ? `⭐ Đã lưu "${currentPopoverWord}" vào Sổ tay Từ vựng!`
+        : `"${currentPopoverWord}" đã có sẵn trong Sổ tay của bạn.`,
+      2000
+    );
+  });
   $("#wp-close").addEventListener("click", hideWordPopover);
 
   // Transcript card clicks & flags
@@ -2371,6 +2403,8 @@ async function init() {
   });
 
   kanjiStudio = new KanjiStudio($("#kanji-view"), showToast);
+  vocabStudio = new VocabStudio($("#vocab-view"), showToast);
+  grammarStudio = new GrammarStudio($("#grammar-view"), showToast);
   courseStudio = new LocalCourseStudio($("#course-view"), showToast);
   bindEvents();
   const thrSel = $("#speak-threshold-select");

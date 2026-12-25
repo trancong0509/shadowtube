@@ -12,7 +12,15 @@ import qrcode
 import qrcode.image.svg
 
 from backend.local_course import build_course_tree, stream_local_course_blob, stream_local_course_file
-from backend.nlp_service import detect_language, evaluate_pronunciation, lookup_word_vi, tokenize_sentence, translate_texts_to_vi
+from backend.nlp_service import (
+    analyze_japanese_sentence,
+    detect_language,
+    evaluate_pronunciation,
+    lookup_pitch_accent,
+    lookup_word_vi,
+    tokenize_sentence,
+    translate_texts_to_vi,
+)
 from backend.storage import (
     delete_lesson,
     get_lesson,
@@ -107,6 +115,10 @@ class PronunciationCheckRequest(BaseModel):
     spoken_text: str = ""
     alternatives: list[str] = []
     language: str = "ja"
+
+
+class AnalyzeSentenceRequest(BaseModel):
+    sentence: str
 
 
 def _build_sentences_payload(
@@ -240,6 +252,20 @@ def api_check_pronunciation(req: PronunciationCheckRequest) -> dict[str, Any]:
         alternatives=req.alternatives,
         language=req.language or "ja",
     )
+
+
+@app.post("/api/tools/analyze-sentence")
+def api_analyze_sentence(req: AnalyzeSentenceRequest) -> dict[str, Any]:
+    if not (req.sentence or "").strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập câu tiếng Nhật cần phân tích.")
+    return analyze_japanese_sentence(req.sentence)
+
+
+@app.get("/api/tools/accent")
+def api_lookup_accent(word: str) -> dict[str, Any]:
+    if not (word or "").strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập từ tiếng Nhật cần tra trọng âm.")
+    return lookup_pitch_accent(word)
 
 
 @app.get("/api/local-course/tree")

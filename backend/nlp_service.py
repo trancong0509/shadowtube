@@ -760,3 +760,427 @@ def evaluate_pronunciation(
     }
 
 
+# ===================== SENTENCE ANALYZER (NHAI BUNPO STYLE) =====================
+
+POS_KEY_MAP = {
+    "名詞": "noun",
+    "動詞": "verb",
+    "形容詞": "adj",
+    "形容動詞": "adj",
+    "副詞": "adv",
+    "連体詞": "adj",
+    "接続詞": "conj",
+    "感動詞": "other",
+    "助詞": "particle",
+    "助動詞": "aux",
+    "接頭詞": "other",
+    "記号": "punct",
+    "フィラー": "other",
+}
+
+PARTICLE_ROLE_VI = {
+    "は": "Chủ đề (は)",
+    "が": "Chủ ngữ (が)",
+    "を": "Tân ngữ (を)",
+    "に": "Đích / Thời điểm (に)",
+    "で": "Địa điểm / Phương tiện (で)",
+    "へ": "Phương hướng (へ)",
+    "と": "Cùng / Liệt kê / Trích dẫn (と)",
+    "の": "Sở hữu / Bổ nghĩa (の)",
+    "も": "Cũng (も)",
+    "から": "Từ / Vì (から)",
+    "まで": "Đến (まで)",
+    "より": "So sánh hơn (より)",
+    "や": "Liệt kê mẫu (や)",
+    "か": "Nghi vấn / Hoặc (か)",
+    "ね": "Xác nhận cảm thán (ね)",
+    "よ": "Nhấn mạnh thông tin (よ)",
+    "けど": "Nhưng (けど)",
+    "けれど": "Nhưng (けれど)",
+    "ので": "Vì (ので)",
+    "のに": "Mặc dù (のに)",
+    "て": "Nối hành động (て)",
+}
+
+
+def analyze_japanese_sentence(sentence: str) -> dict[str, Any]:
+    """
+    Deep morphological & grammatical analysis of any Japanese sentence using
+    Janome + Pykakasi + Vietnamese translation (100% free, no AI credit needed).
+    """
+    cleaned = (sentence or "").strip()
+    if not cleaned:
+        return {
+            "sentence": "",
+            "translation": "",
+            "reading": "",
+            "romaji": "",
+            "tokens": [],
+            "chunks": [],
+            "kanji_list": [],
+        }
+
+    raw_tokens = list(get_janome().tokenize(cleaned))
+    tokens_out: list[dict[str, Any]] = []
+    hira_parts: list[str] = []
+
+    for tok in raw_tokens:
+        surf = tok.surface
+        if not surf.strip():
+            continue
+        pos_parts = tok.part_of_speech.split(",")
+        main_pos = pos_parts[0]
+        sub_pos = pos_parts[1] if len(pos_parts) > 1 else ""
+        pos_key = POS_KEY_MAP.get(main_pos, "other")
+        pos_vi = POS_VI_MAP.get(main_pos, "Ký hiệu" if main_pos == "記号" else main_pos)
+        if main_pos == "名詞" and sub_pos == "代名詞":
+            pos_vi = "Đại từ"
+        elif main_pos == "名詞" and sub_pos == "数":
+            pos_vi = "Số từ"
+
+        raw_read = tok.reading
+        if raw_read and raw_read != "*":
+            hira = katakana_to_hiragana(raw_read)
+        elif contains_kanji(surf):
+            kp = get_kakasi().convert(surf)
+            hira = "".join(p.get("hira", p.get("orig", "")) for p in kp)
+        else:
+            hira = katakana_to_hiragana(surf)
+        hira_parts.append(hira)
+
+        k_rom = get_kakasi().convert(surf)
+        rom = "".join(p.get("hepburn", "") for p in k_rom).strip()
+
+        base_form = tok.base_form if tok.base_form and tok.base_form != "*" else surf
+        role = ""
+        if main_pos == "助詞":
+            role = PARTICLE_ROLE_VI.get(surf, "Trợ từ")
+        elif main_pos == "動詞":
+            role = "Vị ngữ / Động từ"
+        elif main_pos in ("形容詞", "形容動詞"):
+            role = "Bổ ngữ / Tính từ"
+
+        tokens_out.append({
+            "surface": surf,
+            "reading": hira if hira != surf else "",
+            "romaji": rom,
+            "pos_jp": main_pos,
+            "pos_sub": sub_pos if sub_pos != "*" else "",
+            "pos_vi": pos_vi,
+            "pos_key": pos_key,
+            "base_form": base_form if base_form != surf else "",
+            "infl_form": tok.infl_form if tok.infl_form and tok.infl_form != "*" else "",
+            "role": role,
+        })
+
+    # Tag the token immediately preceding は / が / を with Subject/Topic/Object grammatical role
+    for i in range(1, len(tokens_out)):
+        t_cur = tokens_out[i]
+        t_prev = tokens_out[i - 1]
+        if t_cur["pos_jp"] == "助詞" and t_prev["pos_key"] == "noun":
+            if t_cur["surface"] == "は":
+                t_prev["role"] = "Chủ đề câu"
+            elif t_cur["surface"] == "が":
+                t_prev["role"] = "Chủ ngữ"
+            elif t_cur["surface"] == "を":
+                t_prev["role"] = "Tân ngữ trực tiếp"
+
+    chunks = tokenize_japanese_bunsetsu(cleaned)
+    full_reading = "".join(hira_parts)
+    k_full_rom = get_kakasi().convert(cleaned)
+    full_romaji = " ".join(p.get("hepburn", "") for p in k_full_rom if p.get("hepburn", "").strip()).strip()
+
+    # Translate full sentence + each non-punctuation chunk in a single batch call
+    chunk_texts = [c["text"] for c in chunks]
+    batch_inputs = [cleaned] + chunk_texts
+    batch_translated = translate_texts_to_vi(batch_inputs, source_lang="ja")
+    full_translation = batch_translated[0] if batch_translated else ""
+    for i, ch in enumerate(chunks):
+        ch["meaning"] = batch_translated[i + 1] if (i + 1) < len(batch_translated) else ""
+
+    # Collect unique Kanji characters appearing in the sentence
+    seen_k: set[str] = set()
+    kanji_list: list[str] = []
+    for ch in cleaned:
+        if contains_kanji(ch) and ch not in seen_k:
+            seen_k.add(ch)
+            kanji_list.append(ch)
+
+    return {
+        "sentence": cleaned,
+        "translation": full_translation,
+        "reading": full_reading,
+        "romaji": full_romaji,
+        "tokens": tokens_out,
+        "chunks": chunks,
+        "kanji_list": kanji_list,
+    }
+
+
+# ===================== PITCH ACCENT DICTIONARY (NHAI ACCENT STYLE) =====================
+
+_SMALL_YOON = set("ゃゅょぁぃぅぇぉゎャュョァィゥェォヮ")
+
+# Curated high-frequency Tokyo Standard pitch accent database:
+# key (surface or reading) -> list of (reading_hira, [downstep_positions], note)
+_BUILTIN_PITCH_DB: dict[str, list[tuple[str, list[int], str]]] = {
+    "日本": [("にほん", [2], "Nhật Bản (Nakadaka)"), ("にっぽん", [3], "Nhật Bản (trang trọng)")],
+    "にほん": [("にほん", [2], "Nhật Bản")],
+    "日本語": [("にほんご", [0], "Tiếng Nhật (Heiban)")],
+    "にほんご": [("にほんご", [0], "Tiếng Nhật")],
+    "橋": [("はし", [2], "Cây cầu — Odaka (trợ từ はし↓が)")],
+    "箸": [("はし", [1], "Đôi đũa — Atamadaka (は↓しが)")],
+    "端": [("はし", [0], "Mép, rìa — Heiban (はし が)")],
+    "はし": [("はし", [2, 1, 0], "2: 橋 (cầu) · 1: 箸 (đũa) · 0: 端 (mép)")],
+    "雨": [("あめ", [1], "Mưa — Atamadaka (あ↓めが)")],
+    "飴": [("あめ", [0], "Kẹo — Heiban (あめ が)")],
+    "あめ": [("あめ", [1, 0], "1: 雨 (mưa) · 0: 飴 (kẹo)")],
+    "花": [("はな", [2], "Bông hoa — Odaka (はな↓が)")],
+    "鼻": [("はな", [0], "Cái mũi — Heiban (はな が)")],
+    "はな": [("はな", [2, 0], "2: 花 (hoa) · 0: 鼻 (mũi)")],
+    "雲": [("くも", [1], "Đám mây — Atamadaka")],
+    "蜘蛛": [("くも", [1, 0], "Con nhện")],
+    "神": [("かみ", [1], "Thần linh — Atamadaka")],
+    "紙": [("かみ", [2], "Giấy — Odaka")],
+    "髪": [("かみ", [2], "Tóc — Odaka")],
+    "鮭": [("さけ", [1], "Cá hồi — Atamadaka")],
+    "酒": [("さけ", [0], "Rượu — Heiban")],
+    "今": [("いま", [1], "Bây giờ")],
+    "居間": [("いま", [2], "Phòng khách")],
+    "暑い": [("あつい", [2], "Nóng (thời tiết)")],
+    "熱い": [("あつい", [2], "Nóng (vật)")],
+    "厚い": [("あつい", [0], "Dày — Heiban")],
+    "食べる": [("たべる", [2], "Ăn — Nakadaka")],
+    "飲む": [("のむ", [1], "Uống — Atamadaka")],
+    "見る": [("みる", [1], "Xem, nhìn — Atamadaka")],
+    "行く": [("いく", [0], "Đi — Heiban")],
+    "来る": [("くる", [1], "Đến — Atamadaka")],
+    "帰る": [("かえる", [1], "Về nhà — Atamadaka")],
+    "書く": [("かく", [1], "Viết — Atamadaka")],
+    "読む": [("よむ", [1], "Đọc — Atamadaka")],
+    "聞く": [("きく", [0], "Nghe / Hỏi — Heiban")],
+    "話す": [("はなす", [2], "Nói chuyện — Nakadaka")],
+    "買う": [("かう", [0], "Mua — Heiban")],
+    "寝る": [("ねる", [0], "Ngủ — Heiban")],
+    "起きる": [("おきる", [2], "Thức dậy — Nakadaka")],
+    "勉強": [("べんきょう", [0], "Học tập — Heiban")],
+    "仕事": [("しごと", [0], "Công việc — Heiban")],
+    "学校": [("がっこう", [0], "Trường học — Heiban")],
+    "先生": [("せんせい", [3], "Giáo viên — Nakadaka")],
+    "学生": [("がくせい", [0], "Học sinh / Sinh viên — Heiban")],
+    "会社": [("かいしゃ", [0], "Công ty — Heiban")],
+    "友達": [("ともだち", [0], "Bạn bè — Heiban")],
+    "家族": [("かぞく", [1], "Gia đình — Atamadaka")],
+    "時間": [("じかん", [0], "Thời gian — Heiban")],
+    "毎日": [("まいにち", [1], "Mỗi ngày — Atamadaka")],
+    "今日": [("きょう", [1], "Hôm nay — Atamadaka")],
+    "昨日": [("きのう", [2], "Hôm qua — Odaka")],
+    "明日": [("あした", [3, 0], "Ngày mai — Odaka / Heiban")],
+    "朝": [("あさ", [1], "Buổi sáng — Atamadaka")],
+    "昼": [("ひる", [2], "Buổi trưa — Odaka")],
+    "夜": [("よる", [1], "Buổi tối / đêm — Atamadaka")],
+    "天気": [("てんき", [1], "Thời tiết — Atamadaka")],
+    "電車": [("でんしゃ", [0, 1], "Tàu điện — Heiban / Atamadaka")],
+    "図書館": [("としょかん", [2], "Thư viện — Nakadaka")],
+    "病院": [("びょういん", [0], "Bệnh viện — Heiban")],
+    "銀行": [("ぎんこう", [0], "Ngân hàng — Heiban")],
+    "部屋": [("へや", [2], "Căn phòng — Odaka")],
+    "映画": [("えいが", [1, 0], "Phim ảnh — Atamadaka / Heiban")],
+    "音楽": [("おんがく", [1], "Âm nhạc — Atamadaka")],
+    "料理": [("りょうり", [1], "Nấu ăn / Món ăn — Atamadaka")],
+    "水": [("みず", [0], "Nước — Heiban")],
+    "お茶": [("おちゃ", [0], "Trà — Heiban")],
+    "コーヒー": [("こーひー", [3], "Cà phê — Nakadaka")],
+    "ご飯": [("ごはん", [1], "Cơm / Bữa ăn — Atamadaka")],
+    "猫": [("ねこ", [1], "Con mèo — Atamadaka")],
+    "犬": [("いぬ", [2], "Con chó — Odaka")],
+    "山": [("やま", [2], "Ngọn núi — Odaka")],
+    "川": [("かわ", [2], "Con sông — Odaka")],
+    "海": [("うみ", [1], "Biển — Atamadaka")],
+    "空": [("そら", [1], "Bầu trời — Atamadaka")],
+    "好き": [("すき", [2], "Thích — Odaka")],
+    "嫌い": [("きらい", [0], "Ghét — Heiban")],
+    "美味しい": [("おいしい", [3, 0], "Ngon — Nakadaka / Heiban")],
+    "楽しい": [("たのしい", [3], "Vui vẻ — Nakadaka")],
+    "難しい": [("むずかしい", [4, 0], "Khó — Nakadaka / Heiban")],
+    "簡単": [("かんたん", [0], "Đơn giản — Heiban")],
+    "大丈夫": [("だいじょうぶ", [3], "Không sao / Ổn — Nakadaka")],
+    "ありがとう": [("ありがとう", [2], "Cảm ơn — Nakadaka")],
+    "おはよう": [("おはよう", [0], "Chào buổi sáng — Heiban")],
+    "こんにちは": [("こんにちは", [5], "Xin chào — Odaka")],
+    "こんばんは": [("こんばんは", [5], "Chào buổi tối — Odaka")],
+    "さようなら": [("さようなら", [4], "Tạm biệt — Nakadaka")],
+    "すみません": [("すみません", [4], "Xin lỗi / Làm phiền — Nakadaka")],
+    "私": [("わたし", [0], "Tôi — Heiban")],
+    "あなた": [("あなた", [2], "Bạn — Nakadaka")],
+    "名前": [("なまえ", [0], "Tên — Heiban")],
+    "お金": [("おかね", [0], "Tiền — Heiban")],
+    "携帯": [("けいたい", [0], "Điện thoại di động — Heiban")],
+    "パソコン": [("ぱそこん", [0], "Máy tính cá nhân — Heiban")],
+    "日本語能力試験": [("にほんごのうりょくしけん", [9], "Kỳ thi JLPT")],
+}
+
+
+def split_japanese_morae(hira: str) -> list[str]:
+    morae: list[str] = []
+    for ch in hira:
+        if ch in _SMALL_YOON and morae:
+            morae[-1] += ch
+        elif not _STRIP_PHON_PUNCT_RE.match(ch):
+            morae.append(ch)
+    return morae
+
+
+def build_pitch_pattern(morae: list[str], downstep: int) -> dict[str, Any]:
+    """
+    Build H/L pitch array for morae + following particle (が) according to
+    Standard Tokyo Japanese Pitch Accent rules.
+    """
+    n = len(morae)
+    if n == 0:
+        return {"downstep": 0, "type_jp": "平板", "type_vi": "Heiban (Ngang)", "levels": [], "particle_level": "H"}
+
+    d = max(0, min(n, int(downstep)))
+    levels: list[str] = []
+    if d == 0:
+        # Heiban: L H H ... H (+ particle H)
+        for i in range(n):
+            levels.append("L" if i == 0 else "H")
+        p_lvl = "H"
+        t_jp, t_vi = "平板 (0)", "Heiban — Ngang (thấp âm đầu, cao đều không xuống)"
+    elif d == 1:
+        # Atamadaka: H L L ... L (+ particle L)
+        for i in range(n):
+            levels.append("H" if i == 0 else "L")
+        p_lvl = "L"
+        t_jp, t_vi = "頭高 (1)", "Atamadaka — Cao đầu (cao âm đầu rồi hạ thấp)"
+    elif d == n:
+        # Odaka: L H H ... H (+ particle L)
+        for i in range(n):
+            levels.append("L" if i == 0 else "H")
+        p_lvl = "L"
+        t_jp, t_vi = f"尾高 ({d})", "Odaka — Cao đuôi (hạ xuống ở trợ từ phía sau)"
+    else:
+        # Nakadaka: L H ... H (at index d-1) L ... L (+ particle L)
+        for i in range(n):
+            if i == 0:
+                levels.append("L")
+            elif i < d:
+                levels.append("H")
+            else:
+                levels.append("L")
+        p_lvl = "L"
+        t_jp, t_vi = f"中高 ({d})", f"Nakadaka — Cao giữa (xuống giọng sau mora thứ {d})"
+
+    return {
+        "downstep": d,
+        "type_jp": t_jp,
+        "type_vi": t_vi,
+        "levels": levels,
+        "particle_level": p_lvl,
+    }
+
+
+@lru_cache(maxsize=256)
+def _fetch_wiktionary_pitch(word: str) -> list[int]:
+    """Query English Wiktionary wikitext for {{ja-pron|...|acc=N}} Tokyo pitch accent numbers."""
+    try:
+        resp = httpx.get(
+            "https://en.wiktionary.org/w/api.php",
+            params={
+                "action": "parse",
+                "page": word,
+                "prop": "wikitext",
+                "format": "json",
+            },
+            headers={"User-Agent": "ShadowTube/1.0 (Japanese Learner App)"},
+            timeout=4.5,
+        )
+        if resp.status_code != 200:
+            return []
+        wt = resp.json().get("parse", {}).get("wikitext", {}).get("*", "")
+        if not wt:
+            return []
+        accs: list[int] = []
+        for m in re.finditer(r"\{\{ja-pron[^}]*\}\}", wt):
+            tpl = m.group(0)
+            for am in re.finditer(r"\|acc\d*=(\d+)", tpl):
+                val = int(am.group(1))
+                if val not in accs:
+                    accs.append(val)
+        return accs[:3]
+    except Exception:
+        return []
+
+
+def lookup_pitch_accent(word: str) -> dict[str, Any]:
+    """Look up Tokyo Standard Japanese pitch accent with visual H/L mora pattern."""
+    cleaned = (word or "").strip()
+    if not cleaned:
+        return {"word": "", "found": False, "entries": []}
+
+    # Determine reading via Janome/Pykakasi
+    tokens = list(get_janome().tokenize(cleaned))
+    hira_parts: list[str] = []
+    for tok in tokens:
+        if tok.reading and tok.reading != "*":
+            hira_parts.append(katakana_to_hiragana(tok.reading))
+        elif contains_kanji(tok.surface):
+            kp = get_kakasi().convert(tok.surface)
+            hira_parts.append("".join(p.get("hira", p.get("orig", "")) for p in kp))
+        else:
+            hira_parts.append(katakana_to_hiragana(tok.surface))
+    reading = "".join(hira_parts)
+    romaji = " ".join(p.get("hepburn", "") for p in get_kakasi().convert(cleaned) if p.get("hepburn", "").strip()).strip()
+    meaning, _ = _single_translate_vi(cleaned, "ja")
+
+    entries: list[dict[str, Any]] = []
+    source = "Từ điển chuẩn Tokyo (ShadowTube)"
+
+    db_hits = _BUILTIN_PITCH_DB.get(cleaned) or _BUILTIN_PITCH_DB.get(reading)
+    if db_hits:
+        for rd, downsteps, note in db_hits:
+            morae = split_japanese_morae(rd)
+            patterns = [build_pitch_pattern(morae, d) for d in downsteps]
+            entries.append({
+                "reading": rd,
+                "morae": morae,
+                "patterns": patterns,
+                "note": note,
+            })
+    else:
+        wiki_accs = _fetch_wiktionary_pitch(cleaned)
+        if not wiki_accs and reading and reading != cleaned:
+            wiki_accs = _fetch_wiktionary_pitch(reading)
+        morae = split_japanese_morae(reading)
+        if wiki_accs:
+            source = "Wiktionary (Tokyo Standard)"
+            entries.append({
+                "reading": reading,
+                "morae": morae,
+                "patterns": [build_pitch_pattern(morae, d) for d in wiki_accs],
+                "note": meaning or "Dữ liệu trọng âm từ Wiktionary",
+            })
+        else:
+            source = "Ước tính tham khảo (chưa có dữ liệu Wiktionary)"
+            # Provide Heiban (0) reference + links to OJAD/Wiktionary so learner always sees mora breakdown
+            entries.append({
+                "reading": reading,
+                "morae": morae,
+                "patterns": [build_pitch_pattern(morae, 0)],
+                "note": "Chưa có dữ liệu trọng âm chính xác cho từ này — hiển thị tách mora mẫu & liên kết OJAD bên dưới.",
+                "estimated": True,
+            })
+
+    return {
+        "word": cleaned,
+        "reading": reading,
+        "romaji": romaji,
+        "meaning": meaning,
+        "source": source,
+        "found": bool(db_hits) or (source.startswith("Wiktionary")),
+        "entries": entries,
+    }
+
+
+

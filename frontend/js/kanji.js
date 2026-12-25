@@ -1,5 +1,6 @@
 import { KANJI_DATA, KANJI_LESSONS } from "./kanjiData.js?v=12";
 import { fetchKanjiVgSvg, mountGuidedStrokeWriter } from "./strokeGrader.js?v=12";
+import { RADICALS_214, SOUND_SHIFT_RULES, STROKE_ORDER_RULES } from "./radicalsData.js?v=21";
 
 const LS_STAGES = "shadowtube_kanji_stages_v1";
 const LS_MASTERED_LEGACY = "shadowtube_kanji_mastered_v1";
@@ -271,6 +272,21 @@ export class KanjiStudio {
     this.fcIdx = 0;
     this.fcFlipped = false;
     this.fcShowHint = false;
+
+    // 214 Radicals state (NhaiKanji-inspired)
+    this.radSubTab = "grid"; // 'grid' | 'flashcard' | 'rules'
+    this.radStrokeFilter = "all"; // 'all' | 1..10
+    this.radSearch = "";
+    this.radSelectedNum = 1;
+    this.radFcIdx = 0;
+    this.radFcFlipped = false;
+    this.radFcDeck = [...RADICALS_214];
+
+    // A4 Printable Kanji Worksheet Builder state
+    this.a4Scope = "lesson-1"; // 'lesson-1'..'lesson-14' | 'starred' | 'wrong' | 'custom'
+    this.a4CustomText = "一二三四五六七八九十日月火水木金土";
+    this.a4TraceCount = 3;
+    this.a4Cols = 8;
 
     this.initialized = false;
   }
@@ -650,6 +666,10 @@ export class KanjiStudio {
       bodyHtml = this.renderStudyMode(filtered.length ? filtered : scopeList);
     } else if (this.subMode === "practice") {
       bodyHtml = this.renderPracticeMode();
+    } else if (this.subMode === "radicals") {
+      bodyHtml = this.renderRadicalsMode();
+    } else if (this.subMode === "a4") {
+      bodyHtml = this.renderA4BuilderMode();
     } else {
       bodyHtml = this.renderFlashcardMode(filtered);
     }
@@ -674,10 +694,12 @@ export class KanjiStudio {
           </div>
 
           <div class="kanji-mode-tabs" role="tablist">
-            <button class="mode-tab ${this.subMode === "roadmap" ? "active" : ""}" data-k-mode="roadmap">🧠 Lộ trình &amp; Cấp độ</button>
-            <button class="mode-tab ${this.subMode === "study" ? "active" : ""}" data-k-mode="study">📖 Học &amp; Tra cứu</button>
-            <button class="mode-tab ${this.subMode === "practice" ? "active" : ""}" data-k-mode="practice">🚀 Luyện thi Cấp</button>
+            <button class="mode-tab ${this.subMode === "roadmap" ? "active" : ""}" data-k-mode="roadmap">🧠 Lộ trình</button>
+            <button class="mode-tab ${this.subMode === "study" ? "active" : ""}" data-k-mode="study">📖 Học &amp; Viết</button>
+            <button class="mode-tab ${this.subMode === "practice" ? "active" : ""}" data-k-mode="practice">🚀 Luyện thi</button>
             <button class="mode-tab ${this.subMode === "flashcard" ? "active" : ""}" data-k-mode="flashcard">🃏 Flashcard</button>
+            <button class="mode-tab ${this.subMode === "radicals" ? "active" : ""}" data-k-mode="radicals">📚 214 Bộ thủ</button>
+            <button class="mode-tab ${this.subMode === "a4" ? "active" : ""}" data-k-mode="a4">🖨️ Tạo tờ A4</button>
           </div>
         </div>
 
@@ -685,6 +707,10 @@ export class KanjiStudio {
           <div class="kanji-progress-fill" style="width:${pct}%"></div>
         </div>
 
+        ${
+          this.subMode === "radicals" || this.subMode === "a4"
+            ? ""
+            : `
         <div class="kanji-filter-row">
           <input
             id="kanji-search-input"
@@ -694,7 +720,8 @@ export class KanjiStudio {
             value="${escapeHtml(this.searchQuery)}"
           />
           <div class="kanji-lesson-strip">${lessonPillsHtml}</div>
-        </div>
+        </div>`
+        }
       </div>
 
       ${bodyHtml}
@@ -1341,6 +1368,359 @@ export class KanjiStudio {
     this.animTimer = setInterval(drawStep, 460);
   }
 
+  // ==================== 214 RADICALS MODE (NHAI KANJI STYLE) ====================
+  getFilteredRadicals() {
+    const q = stripAccents(this.radSearch.trim());
+    return RADICALS_214.filter((r) => {
+      if (this.radStrokeFilter !== "all") {
+        if (this.radStrokeFilter === 10) {
+          if (r.strokes < 10) return false;
+        } else if (r.strokes !== this.radStrokeFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      const hay = stripAccents(`${r.num} ${r.radical} ${r.variants} ${r.hanViet} ${r.meaning} ${r.examples.join(" ")}`);
+      return hay.includes(q);
+    });
+  }
+
+  renderRadicalsMode() {
+    const subTabs = `
+      <div class="nhai-subbar">
+        <div class="nhai-subpills">
+          <button class="mini-pill-btn ${this.radSubTab === "grid" ? "active" : ""}" data-rad-tab="grid">📋 Bảng 214 Bộ thủ</button>
+          <button class="mini-pill-btn ${this.radSubTab === "flashcard" ? "active" : ""}" data-rad-tab="flashcard">🃏 Flashcard Bộ thủ</button>
+          <button class="mini-pill-btn ${this.radSubTab === "rules" ? "active" : ""}" data-rad-tab="rules">✍️ Quy tắc thuận bút &amp; Chuyển âm</button>
+        </div>
+      </div>
+    `;
+
+    if (this.radSubTab === "rules") {
+      const strokeHtml = STROKE_ORDER_RULES.map(
+        (r) => `
+          <div class="nhai-rule-card">
+            <div class="nhai-rule-num">${r.num}</div>
+            <div>
+              <strong>${escapeHtml(r.title)}</strong>
+              <p>${escapeHtml(r.desc)}</p>
+              <span class="nhai-rule-ex">Ví dụ: ${escapeHtml(r.ex)}</span>
+            </div>
+          </div>
+        `
+      ).join("");
+
+      const soundHtml = SOUND_SHIFT_RULES.map(
+        (r) => `
+          <div class="nhai-sound-row">
+            <div class="nsr-vn">${escapeHtml(r.vn)}</div>
+            <div class="nsr-arrow">→</div>
+            <div class="nsr-jp">
+              <strong>${escapeHtml(r.jp)}</strong>
+              <small>${escapeHtml(r.ex)}</small>
+            </div>
+          </div>
+        `
+      ).join("");
+
+      return `
+        ${subTabs}
+        <div class="nhai-rules-grid">
+          <section class="nhai-panel-card">
+            <h2 class="nhai-section-title">✍️ 8 Quy tắc thuận bút viết Kanji chuẩn</h2>
+            <div class="nhai-rule-list">${strokeHtml}</div>
+          </section>
+          <section class="nhai-panel-card">
+            <h2 class="nhai-section-title">🔊 Quy tắc chuyển âm Hán Việt → On'yomi</h2>
+            <p class="nhai-section-sub">Nắm quy luật chuyển âm giúp bạn đoán nhanh cách đọc âm On của hàng trăm chữ Hán mới.</p>
+            <div class="nhai-sound-list">${soundHtml}</div>
+          </section>
+        </div>
+      `;
+    }
+
+    if (this.radSubTab === "flashcard") {
+      const deck = this.radFcDeck.length ? this.radFcDeck : RADICALS_214;
+      const r = deck[this.radFcIdx % deck.length];
+      return `
+        ${subTabs}
+        <div class="fc-container">
+          <div class="fc-topbar">
+            <span class="dictation-stats">Bộ thủ #${r.num} (${this.radFcIdx + 1} / ${deck.length}) · ${r.strokes} nét</span>
+            <button id="btn-rad-fc-shuffle" class="mini-pill-btn">🔀 Trộn ngẫu nhiên 214 bộ</button>
+          </div>
+          <div id="rad-fc-card" class="fc-card ${this.radFcFlipped ? "flipped" : ""}" role="button" tabindex="0">
+            <div class="fc-face fc-front">
+              <span class="fc-tap-hint">Chạm vào thẻ để lật xem tên Hán Việt &amp; nghĩa</span>
+              <div class="fc-big-kanji">${escapeHtml(r.radical)}</div>
+              ${r.variants ? `<div class="fc-front-hv">Biến thể: ${escapeHtml(r.variants)}</div>` : ""}
+            </div>
+            <div class="fc-face fc-back">
+              <div class="fc-back-head">
+                <span class="fc-back-kanji">${escapeHtml(r.radical)}</span>
+                <div>
+                  <div class="kanji-hv-ribbon">Bộ ${escapeHtml(r.hanViet)} (#${r.num})</div>
+                  <div class="fc-back-readings">${r.strokes} nét${r.variants ? ` · Biến thể: ${escapeHtml(r.variants)}` : ""}</div>
+                </div>
+              </div>
+              <div class="fc-ex-box">
+                <div class="fc-ex-line"><strong>Ý nghĩa:</strong> <span>${escapeHtml(r.meaning)}</span></div>
+                <div class="fc-ex-line"><strong>Chữ ví dụ:</strong> <span>${escapeHtml(r.examples.join(" · "))}</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="fc-actions">
+            <button id="btn-rad-fc-prev" class="btn-secondary">← Bộ trước</button>
+            <button id="btn-rad-fc-next" class="btn-primary">Bộ tiếp theo →</button>
+          </div>
+        </div>
+      `;
+    }
+
+    const list = this.getFilteredRadicals();
+    const selected = list.find((r) => r.num === this.radSelectedNum) || list[0] || RADICALS_214[0];
+    const n5Map = new Map(KANJI_DATA.map((k) => [k.kanji, k]));
+
+    const strokeBtns = [
+      { k: "all", label: "Tất cả (214)" },
+      ...Array.from({ length: 9 }, (_, i) => ({ k: i + 1, label: `${i + 1} nét` })),
+      { k: 10, label: "10+ nét" },
+    ]
+      .map(
+        (b) =>
+          `<button class="kanji-lesson-pill ${String(this.radStrokeFilter) === String(b.k) ? "active" : ""}" data-rad-stroke="${b.k}">${b.label}</button>`
+      )
+      .join("");
+
+    const gridHtml = list.length
+      ? list
+          .map(
+            (r) => `
+            <button class="rad-tile ${selected && r.num === selected.num ? "active" : ""}" data-rad-select="${r.num}">
+              <span class="rad-num">#${r.num} · ${r.strokes}n</span>
+              <span class="rad-char">${escapeHtml(r.radical)}</span>
+              <span class="rad-hv">${escapeHtml(r.hanViet)}</span>
+            </button>
+          `
+          )
+          .join("")
+      : `<div class="transcript-empty" style="grid-column:1/-1;">Không tìm thấy bộ thủ nào khớp từ khóa.</div>`;
+
+    const exChips = (selected?.examples || [])
+      .map((ch) => {
+        const inN5 = n5Map.get(ch);
+        if (inN5) {
+          return `<button class="rad-ex-chip clickable" data-jump-study="${escapeHtml(ch)}" title="Bấm để mở bài học Kanji N5 của chữ ${escapeHtml(ch)}">${escapeHtml(ch)} <small>${escapeHtml(inN5.hanViet)}</small></button>`;
+        }
+        return `<span class="rad-ex-chip">${escapeHtml(ch)}</span>`;
+      })
+      .join("");
+
+    return `
+      ${subTabs}
+      <div class="nhai-panel-card" style="margin-bottom:14px;">
+        <div class="kanji-filter-row" style="margin-top:0;">
+          <input id="rad-search-input" type="search" class="kanji-search-input" placeholder="Tìm bộ thủ theo chữ (氵, 亻), Hán Việt (thủy, nhân) hoặc nghĩa..." value="${escapeHtml(this.radSearch)}" />
+          <div class="kanji-lesson-strip">${strokeBtns}</div>
+        </div>
+      </div>
+
+      <div class="rad-layout">
+        <div class="rad-grid-wrap">${gridHtml}</div>
+        <aside class="rad-detail-card">
+          <div class="rad-detail-hero">
+            <div class="rad-detail-glyph">${escapeHtml(selected.radical)}</div>
+            <div>
+              <span class="kanji-lesson-badge">Bộ thủ #${selected.num} · ${selected.strokes} nét</span>
+              <h2 class="rad-detail-title">Bộ ${escapeHtml(selected.hanViet)}</h2>
+              ${selected.variants ? `<div class="rad-detail-var">Biến thể: <strong>${escapeHtml(selected.variants)}</strong></div>` : ""}
+            </div>
+          </div>
+          <div class="rad-detail-meaning">
+            <strong>Ý nghĩa:</strong> ${escapeHtml(selected.meaning)}
+          </div>
+          <div class="rad-detail-examples">
+            <strong>Chữ Hán chứa bộ ${escapeHtml(selected.hanViet)}:</strong>
+            <div class="rad-ex-list">${exChips}</div>
+            <small class="rad-ex-hint">💡 Chữ có nền xanh dương nằm trong 161 Kanji N5 — bấm để học viết &amp; chiết tự ngay!</small>
+          </div>
+        </aside>
+      </div>
+    `;
+  }
+
+  // ==================== A4 PRINTABLE KANJI WORKSHEET BUILDER ====================
+  getA4KanjiList() {
+    const n5ByChar = new Map(KANJI_DATA.map((k) => [k.kanji, k]));
+    if (this.a4Scope === "starred") {
+      return KANJI_DATA.filter((k) => this.starred.has(k.kanji));
+    }
+    if (this.a4Scope === "wrong") {
+      return KANJI_DATA.filter((k) => this.getStage(k.kanji) === -1);
+    }
+    if (this.a4Scope === "custom") {
+      const chars = Array.from(this.a4CustomText || "").filter((c) => /[\u3040-\u30ff\u4e00-\u9faf]/.test(c));
+      const unique = [];
+      for (const c of chars) {
+        if (!unique.includes(c)) unique.push(c);
+      }
+      return unique.map((ch) => {
+        const hit = n5ByChar.get(ch);
+        return hit || { kanji: ch, hanViet: "", on: "—", kun: "—", examples: [] };
+      });
+    }
+    const m = /^lesson-(\d+)$/.exec(this.a4Scope);
+    const lId = m ? Number(m[1]) : 1;
+    return KANJI_DATA.filter((k) => k.lesson === lId);
+  }
+
+  renderA4BuilderMode() {
+    const items = this.getA4KanjiList();
+    const scopeOpts = [
+      ...KANJI_LESSONS.map((l) => `<option value="lesson-${l.id}" ${this.a4Scope === `lesson-${l.id}` ? "selected" : ""}>${escapeHtml(l.title)} — ${escapeHtml(l.subtitle)}</option>`),
+      `<option value="starred" ${this.a4Scope === "starred" ? "selected" : ""}>⭐ Chữ đã gắn sao (${this.starred.size} chữ)</option>`,
+      `<option value="wrong" ${this.a4Scope === "wrong" ? "selected" : ""}>🔴 Chữ làm sai cần ôn</option>`,
+      `<option value="custom" ${this.a4Scope === "custom" ? "selected" : ""}>✏️ Tự nhập danh sách Kanji / Kana tùy chọn</option>`,
+    ].join("");
+
+    const previewRows = items
+      .slice(0, 16)
+      .map((k) => {
+        const boxes = Array.from({ length: this.a4Cols }, (_, i) => {
+          const cls = i === 0 ? "a4-box sample" : i <= this.a4TraceCount ? "a4-box trace" : "a4-box blank";
+          const txt = i <= this.a4TraceCount ? escapeHtml(k.kanji) : "";
+          return `<div class="${cls}">${txt}</div>`;
+        }).join("");
+        const ex = k.examples?.[0] ? `${k.examples[0].word} (${k.examples[0].reading}): ${k.examples[0].meaning}` : "";
+        return `
+          <div class="a4-preview-row">
+            <div class="a4-row-meta">
+              <strong>${escapeHtml(k.kanji)} ${escapeHtml(k.hanViet || "")}</strong>
+              <span>音: ${escapeHtml(k.on || "—")} · 訓: ${escapeHtml(k.kun || "—")} ${ex ? `· ${escapeHtml(ex)}` : ""}</span>
+            </div>
+            <div class="a4-boxes-row" style="grid-template-columns: repeat(${this.a4Cols}, 1fr);">${boxes}</div>
+          </div>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="nhai-panel-card">
+        <div class="a4-toolbar">
+          <div>
+            <h2 class="nhai-section-title">🖨️ Tạo tờ luyện viết Kanji khổ A4 (In giấy / Xuất PDF)</h2>
+            <p class="nhai-section-sub">Chọn bài học hoặc nhập bất kỳ chữ Hán nào để tạo bảng ô ly luyện viết chuẩn Nhật (có chữ mờ để đồ theo).</p>
+          </div>
+          <button id="btn-a4-print" class="btn-primary" ${!items.length ? "disabled" : ""}>🖨️ In / Lưu thành PDF A4 (${items.length} chữ)</button>
+        </div>
+
+        <div class="a4-controls-grid">
+          <label class="a4-field">
+            <span>Nguồn chữ luyện viết</span>
+            <select id="a4-scope-select" class="select-input">${scopeOpts}</select>
+          </label>
+          <label class="a4-field">
+            <span>Số ô chữ mờ để đồ nét</span>
+            <select id="a4-trace-select" class="select-input">
+              <option value="1" ${this.a4TraceCount === 1 ? "selected" : ""}>1 ô mờ</option>
+              <option value="2" ${this.a4TraceCount === 2 ? "selected" : ""}>2 ô mờ</option>
+              <option value="3" ${this.a4TraceCount === 3 ? "selected" : ""}>3 ô mờ (Khuyên dùng)</option>
+              <option value="4" ${this.a4TraceCount === 4 ? "selected" : ""}>4 ô mờ</option>
+            </select>
+          </label>
+          <label class="a4-field">
+            <span>Số ô mỗi dòng</span>
+            <select id="a4-cols-select" class="select-input">
+              <option value="8" ${this.a4Cols === 8 ? "selected" : ""}>8 ô / dòng (Chữ to dễ viết)</option>
+              <option value="10" ${this.a4Cols === 10 ? "selected" : ""}>10 ô / dòng (Tiết kiệm giấy)</option>
+            </select>
+          </label>
+        </div>
+
+        ${
+          this.a4Scope === "custom"
+            ? `<div style="margin-top:10px;">
+                <input id="a4-custom-input" type="text" class="url-input" style="width:100%;" placeholder="Nhập các chữ Kanji / Hiragana / Katakana muốn luyện viết..." value="${escapeHtml(this.a4CustomText)}" />
+              </div>`
+            : ""
+        }
+
+        <div class="a4-paper-preview">
+          <div class="a4-paper-head">
+            <strong>SHADOWTUBE · PHIẾU LUYỆN VIẾT KANJI (A4)</strong>
+            <span>${items.length} chữ · Hiển thị xem trước</span>
+          </div>
+          ${previewRows || `<div class="transcript-empty">Chưa có chữ nào trong mục đã chọn.</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  openPrintableA4Sheet() {
+    const items = this.getA4KanjiList();
+    if (!items.length) {
+      this.showToast("Chưa có chữ nào để in!", 1800);
+      return;
+    }
+    const rowsHtml = items
+      .map((k) => {
+        const boxes = Array.from({ length: this.a4Cols }, (_, i) => {
+          const cls = i === 0 ? "box sample" : i <= this.a4TraceCount ? "box trace" : "box";
+          const txt = i <= this.a4TraceCount ? escapeHtml(k.kanji) : "";
+          return `<td class="${cls}">${txt}</td>`;
+        }).join("");
+        const ex = k.examples?.[0] ? `${k.examples[0].word} (${k.examples[0].reading}) — ${k.examples[0].meaning}` : "";
+        return `
+          <div class="row-block">
+            <div class="meta">
+              <strong>${escapeHtml(k.kanji)} ${escapeHtml(k.hanViet || "")}</strong>
+              <span>音: ${escapeHtml(k.on || "—")} · 訓: ${escapeHtml(k.kun || "—")}${ex ? ` · ${escapeHtml(ex)}` : ""}</span>
+            </div>
+            <table><tr>${boxes}</tr></table>
+          </div>
+        `;
+      })
+      .join("");
+
+    const win = window.open("", "_blank");
+    if (!win) {
+      this.showToast("Trình duyệt đang chặn cửa sổ in — hãy cho phép popup nhé!", 2600);
+      return;
+    }
+    win.document.write(`<!DOCTYPE html>
+<html lang="vi"><head><meta charset="UTF-8"><title>Phiếu luyện viết Kanji A4 — ShadowTube</title>
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  body { font-family: "Noto Sans JP", "Be Vietnam Pro", "Yu Gothic", sans-serif; color: #0f172a; margin: 0; padding: 8px; }
+  .sheet-head { display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #1e293b; padding-bottom:6px; margin-bottom:12px; font-size:12px; }
+  .row-block { break-inside: avoid; margin-bottom: 11px; }
+  .meta { display:flex; justify-content:space-between; font-size: 11px; margin-bottom: 4px; color: #334155; }
+  .meta strong { color: #0f172a; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  td.box {
+    border: 1.2px solid #475569;
+    height: ${this.a4Cols === 10 ? "16.5mm" : "20.5mm"};
+    text-align: center;
+    vertical-align: middle;
+    font-size: ${this.a4Cols === 10 ? "26px" : "34px"};
+    background-image:
+      linear-gradient(to right, transparent 49.5%, #cbd5e1 49.5%, #cbd5e1 50.5%, transparent 50.5%),
+      linear-gradient(to bottom, transparent 49.5%, #cbd5e1 49.5%, #cbd5e1 50.5%, transparent 50.5%);
+  }
+  td.sample { color: #0f172a; font-weight: 700; background-color: #f8fafc; }
+  td.trace { color: #cbd5e1; }
+  .no-print { text-align:right; margin-bottom: 10px; }
+  .no-print button { padding:8px 16px; background:#2563eb; color:#fff; border:none; border-radius:8px; font-weight:700; cursor:pointer; }
+  @media print { .no-print { display:none; } }
+</style></head><body>
+  <div class="no-print"><button onclick="window.print()">🖨️ In ngay / Chọn "Lưu dưới dạng PDF"</button></div>
+  <div class="sheet-head"><strong>SHADOWTUBE · PHIẾU LUYỆN VIẾT KANJI A4</strong><span>Tổng: ${items.length} chữ · Ngày in: ${new Date().toLocaleDateString("vi-VN")}</span></div>
+  ${rowsHtml}
+</body></html>`);
+    win.document.close();
+    setTimeout(() => win.print(), 350);
+  }
+
   // ==================== FLASHCARD MODE ====================
   renderFlashcardMode(filtered) {
     const pool = filtered.length ? filtered : this.getScopeList();
@@ -1734,6 +2114,88 @@ export class KanjiStudio {
       }
       this.fcFlipped = false;
       this.render();
+    });
+
+    // 214 Radicals bindings
+    this.root.querySelectorAll("[data-rad-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.radSubTab = btn.dataset.radTab;
+        this.render();
+      });
+    });
+    this.root.querySelectorAll("[data-rad-stroke]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const raw = btn.dataset.radStroke;
+        this.radStrokeFilter = raw === "all" ? "all" : Number(raw);
+        this.render();
+      });
+    });
+    this.root.querySelectorAll("[data-rad-select]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.radSelectedNum = Number(btn.dataset.radSelect);
+        this.render();
+      });
+    });
+    const radSearchInp = this.root.querySelector("#rad-search-input");
+    if (radSearchInp) {
+      radSearchInp.addEventListener("input", (e) => {
+        const pos = e.target.selectionStart;
+        this.radSearch = e.target.value;
+        this.render();
+        const nextInp = this.root.querySelector("#rad-search-input");
+        if (nextInp) {
+          nextInp.focus();
+          nextInp.setSelectionRange(pos, pos);
+        }
+      });
+    }
+    this.root.querySelector("#rad-fc-card")?.addEventListener("click", () => {
+      this.radFcFlipped = !this.radFcFlipped;
+      this.root.querySelector("#rad-fc-card")?.classList.toggle("flipped", this.radFcFlipped);
+    });
+    this.root.querySelector("#btn-rad-fc-shuffle")?.addEventListener("click", () => {
+      this.radFcDeck = [...RADICALS_214].sort(() => Math.random() - 0.5);
+      this.radFcIdx = 0;
+      this.radFcFlipped = false;
+      this.render();
+      this.showToast("🔀 Đã trộn ngẫu nhiên 214 bộ thủ!", 1200);
+    });
+    this.root.querySelector("#btn-rad-fc-prev")?.addEventListener("click", () => {
+      this.radFcIdx = (this.radFcIdx - 1 + this.radFcDeck.length) % this.radFcDeck.length;
+      this.radFcFlipped = false;
+      this.render();
+    });
+    this.root.querySelector("#btn-rad-fc-next")?.addEventListener("click", () => {
+      this.radFcIdx = (this.radFcIdx + 1) % this.radFcDeck.length;
+      this.radFcFlipped = false;
+      this.render();
+    });
+
+    // A4 Worksheet Builder bindings
+    this.root.querySelector("#a4-scope-select")?.addEventListener("change", (e) => {
+      this.a4Scope = e.target.value;
+      this.render();
+    });
+    this.root.querySelector("#a4-trace-select")?.addEventListener("change", (e) => {
+      this.a4TraceCount = Number(e.target.value) || 3;
+      this.render();
+    });
+    this.root.querySelector("#a4-cols-select")?.addEventListener("change", (e) => {
+      this.a4Cols = Number(e.target.value) || 8;
+      this.render();
+    });
+    this.root.querySelector("#a4-custom-input")?.addEventListener("input", (e) => {
+      const pos = e.target.selectionStart;
+      this.a4CustomText = e.target.value;
+      this.render();
+      const nextInp = this.root.querySelector("#a4-custom-input");
+      if (nextInp) {
+        nextInp.focus();
+        nextInp.setSelectionRange(pos, pos);
+      }
+    });
+    this.root.querySelector("#btn-a4-print")?.addEventListener("click", () => {
+      this.openPrintableA4Sheet();
     });
   }
 }
